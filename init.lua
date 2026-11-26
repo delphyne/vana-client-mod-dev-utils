@@ -17,6 +17,8 @@ local function bind()
   end
 end
 
+-- //screenshot, and its short form /ss (a mod's command answers to // and /).
 commands.register("screenshot", shoot)
+commands.register("ss", shoot)
 events.on("settings_changed", function(k) if k == "key" then bind() end end)
 bind()
