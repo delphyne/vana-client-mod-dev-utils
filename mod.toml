@@ -1,0 +1,15 @@
+id = "screenshotter"
+name = "Screenshotter"
+version = "1.0.0"
+description = "Saves a screenshot of the whole game window, every visible UI element included."
+permissions = []
+
+[settings.key]
+type = "key"
+default = "ctrl+f12"
+label = "Screenshot key"
+help = "The key that takes a screenshot (empty for none); //screenshot takes one too."
+
+[commands.screenshot]
+help = "Takes a screenshot of the whole game window with its UI."
+args = ""
