@@ -1,7 +1,7 @@
-id = "screenshotter"
-name = "Screenshotter"
-version = "1.0.0"
-description = "Saves a screenshot of the whole game window, every visible UI element included."
+id = "mod-dev-utils"
+name = "Mod Dev Utils"
+version = "1.1.0"
+description = "Tools for writing mods: a screenshot of the whole game window with every visible UI element, and an FPS counter."
 authors = ["delphyne"]
 permissions = []
 
@@ -9,7 +9,7 @@ permissions = []
 type = "key"
 default = "ctrl+f12"
 label = "Screenshot key"
-help = "The key that takes a screenshot (empty for none); /ss or //screenshot takes one too. In the classic UI: /lua set screenshotter key ^f12."
+help = "The key that takes a screenshot (empty for none); /ss or //screenshot takes one too. In the classic UI: /lua set mod-dev-utils key ^f12."
 
 [commands.screenshot]
 help = "Takes a screenshot of the whole game window with its UI."
@@ -17,4 +17,8 @@ args = ""
 
 [commands.ss]
 help = "Short for //screenshot."
+args = ""
+
+[commands.showfps]
+help = "Shows or hides the frames drawn a second, in the upper left corner."
 args = ""

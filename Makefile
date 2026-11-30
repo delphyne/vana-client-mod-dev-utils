@@ -1,15 +1,15 @@
-# vana-client-screenshotter: a full-window screenshot mod for vana-client.
+# vana-client-mod-dev-utils: tools for writing vana-client mods (a full-window screenshot, an FPS counter).
 #
-#   make install      check the mod, then link this folder into vana-client's mods folder as "screenshotter"
+#   make install      check the mod, then link this folder into vana-client's mods folder as "mod-dev-utils"
 #   make uninstall    remove that link
 #   make check        Lua syntax (with luac, if installed) and mod.toml's rules (tools/check.py)
 #
 # The Python tools use the standard library only: no virtualenv or packages, just python3 (3.11 or newer for the
 # manifest check).
 #
-# MODS_DIR overrides where the client keeps its mods; MOD_NAME the link's name (/lua load screenshotter).
+# MODS_DIR overrides where the client keeps its mods; MOD_NAME the link's name (/lua load mod-dev-utils).
 
-MOD_NAME ?= screenshotter
+MOD_NAME ?= mod-dev-utils
 PYTHON ?= python3
 LUAC ?= luac
 
@@ -55,7 +55,7 @@ install: check
 	else \
 	  ln -s "$(CURDIR)" "$(LINK)" && echo "linked $(LINK) -> $(CURDIR)"; \
 	fi
-	@echo "In the client: Config > Settings > Mods, switch on Screenshotter, then /lua load $(MOD_NAME) (or log in again)."
+	@echo "In the client: Config > Settings > Mods, switch on Mod Dev Utils, then /lua load $(MOD_NAME) (or log in again)."
 
 uninstall:
 	@if [ -L "$(LINK)" ] && [ "$$(readlink "$(LINK)")" = "$(CURDIR)" ]; then \
