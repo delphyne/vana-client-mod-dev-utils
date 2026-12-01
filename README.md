@@ -17,6 +17,8 @@ play cutscenes on ([below](#a-local-server-for-playing-cutscenes)). It was
   `evlog:` in front. `/evlog` again turns it off; it is off when the mod loads. `/evlog <note>` prints
   `evlog: mark <note>` instead and leaves the log on or off as it was, to say in the log what was being tried. The start and end lines need a
   client that has the `event_start` and `event_end` events; an older one prints the rest.
+- **Cutscene browser.** `//cs` lists the events of each mission, quest and zone and plays one on a private server
+  where your character is a GM ([below](#the-cutscene-browser)).
 
 ## A local server, for playing cutscenes
 
@@ -91,13 +93,49 @@ reads the clone's scripts (it needs the clone, not the running server) and write
 a script starts with a number for its id, as a scene, by mission and quest line in order and by zone. For Seekers of
 Adoulin 1-7, "Meeting of the Minds", it has event 1500 in zone 257, so `!zone 257` and `!cs 1500` play the dinner.
 
+- A scene an NPC starts has that NPC's place (`pos`, from `data/zones/<zone>/npcs.yaml`).
 - Each different set of parameters a scene is started with is listed as a variant, to pass on after the id
   (`!cs <id> <p1> ... <p8> <text table>`). A parameter the script works out as it runs (the player's gil, the time)
   is written as 0, and the variant keeps the script's own text in `args`.
 - Left out: the calls whose event id is worked out as the script runs (about 170), and helper functions
   outside a zone's table (about 60). The command prints both counts.
-- The file is not in git; make it again after `make lsb-pull`. The cutscene browser that will read it is not written
-  yet, so for now it is a list to search by hand.
+- The file is not in git; make it again after `make lsb-pull`. The cutscene browser below reads it.
+
+### The cutscene browser
+
+GM lines go out at most one a second: the client refuses a second chat line inside a second, as retail does.
+
+`//cs` opens a window listing the catalogue's scenes; Enter on one plays it: the mod says `!zone <id>` if you are
+elsewhere, waits for the zone, says `!cs <event> ...`, and brings the window back when the event is over.
+
+- **Storylines**: each mission and quest line, its missions in order, and their scenes. "Play all" on a mission or
+  on a whole line plays the scenes one after another (each scene's first set of parameters).
+- **Zones**: every scene of a zone, the zone's own scripts first; a mission's scene names its mission.
+- **Search**: type two letters or more to look through zones, missions and scenes at once.
+- **Manual**: a zone id, an event id and parameters, for an event the catalogue lacks.
+- A scene an NPC starts is played from a step in front of that NPC (`!pos`; the catalogue has the NPC's place from
+  LSB's data), since its cameras and walks are laid out for someone standing there. The event still runs on your
+  character, not on the NPC as a real talk does, so a scene that moves or turns "the NPC talked to" can look off.
+- A scene cut short leaves the client as the script had it (a black screen, the event's own area in place of the
+  zone), so skip and stop follow the `!release` with a trip to another zone and back.
+- Typing narrows whatever list is showing. The buttons under it play the last scene again, end the running scene
+  and stop a queue.
+
+| Command | |
+| --- | --- |
+| `//cs play <zone> <event> [parameters...]` | Plays one event; up to 8 parameters, then the text table. |
+| `//cs again` | Plays the last one again (kept between sessions). |
+| `//cs skip` | Ends the running event (`!release`), then leaves the zone and comes back; a queue goes on with its next scene. |
+| `//cs stop` | The same, and the rest of a queue is dropped. |
+| `//cs speed <1-4>` | Events play this many times faster. |
+| `//cs auto [seconds\|off]` | Moves waiting dialogue on by itself after that long (3 seconds at first). Off when the mod loads. |
+| `//cs weather <id\|name>` | `!setweather`. |
+| `//cs time <seconds>` | `!addtime`: the server's clock that many seconds from the real one (144 is a Vana'diel hour; 0 puts it back). |
+
+The browser says the GM commands as chat lines, so the mod asks for the `actions` permission. `make lsb-play` links
+the mod, switches it on, gives it that permission and makes the catalogue, all in the throwaway profile; with your own login to a private server, `/lua grant mod-dev-utils actions`. On a
+server where your character is not a GM the lines are just said aloud: do not use `//cs` on retail or on someone
+else's server. Without `data/catalogue.lua` the typed commands and the Manual page still work.
 
 ## Install
 

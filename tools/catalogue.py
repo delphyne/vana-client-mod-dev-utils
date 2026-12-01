@@ -9,6 +9,9 @@ zone; each distinct set of parameters it is started with is a variant. Only call
 source are listed: startEvent, startCutscene, startOptionalCutscene, the interaction framework's progressEvent,
 event, cutscene, progressCutscene and priorityEvent, and what an onZoneIn gives back.
 
+A scene started by an NPC carries that NPC's place (`pos = {x, y, z, rotation}`, from data/zones/<zone>/npcs.yaml),
+for standing there before it is played.
+
 A parameter that is not a number (or an enum such as xi.item.X, read from data/enums and scripts/enum) is written as
 0, and the variant keeps the call's own text in `args`.
 
@@ -290,7 +293,7 @@ def text_of(toks):
 
 class Found:
     """One start of an event in the source."""
-    __slots__ = ("zone", "event", "params", "text_table", "args", "who", "when", "note", "line")
+    __slots__ = ("zone", "event", "params", "text_table", "args", "who", "when", "note", "line", "pos")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -446,6 +449,36 @@ def load_zones(lsb):
     return by_name, keys
 
 
+def load_places(lsb, zones):
+    """{(zone id, normalised NPC script name): [x, y, z, rotation]} from data/zones/<zone>/npcs.yaml: where the NPC a
+    scene is started by stands (the first of that name with a place)."""
+    places = {}
+    zdir = os.path.join(lsb, "data", "zones")
+    for d in sorted(os.listdir(zdir)) if os.path.isdir(zdir) else []:
+        zid, path = zones.get(norm(d)), os.path.join(zdir, d, "npcs.yaml")
+        if zid is None or not os.path.isfile(path):
+            continue
+        script = None
+        with open(path, encoding="utf-8") as f:
+            for raw in f:
+                if re.match(r"  \S.*:\s*$", raw):
+                    script = None
+                    continue
+                m = re.match(r"    script:\s*(\S+)", raw)
+                if m:
+                    script = m.group(1).strip("'\"")
+                    continue
+                m = re.match(r"    at:\s*\[([^\]]*)\]", raw)
+                if m and script:
+                    try:
+                        at = [float(v) for v in m.group(1).split(",")]
+                    except ValueError:
+                        continue
+                    if len(at) >= 3:
+                        places.setdefault((zid, norm(script)), (at + [0.0])[:4])
+    return places
+
+
 def pretty(stem):
     return re.sub(r"\s+", " ", stem.replace("_", " ")).strip()
 
@@ -468,7 +501,9 @@ def group(found):
     """Found starts -> scenes [{zone, event, label, variants}], in order of first appearance."""
     scenes = {}
     for f in found:
-        s = scenes.setdefault((f.zone, f.event), {"zone": f.zone, "event": f.event, "labels": [], "variants": {}})
+        s = scenes.setdefault((f.zone, f.event), {"zone": f.zone, "event": f.event, "labels": [], "variants": {},
+                                                  "pos": None})
+        s["pos"] = s["pos"] or f.pos
         label = ", ".join(x for x in (f.who and pretty(f.who), f.when) if x)
         if label and label not in s["labels"]:
             s["labels"].append(label)
@@ -478,7 +513,7 @@ def group(found):
             v["notes"].append(f.note)
     out = []
     for s in scenes.values():
-        out.append({"zone": s["zone"], "event": s["event"], "label": "; ".join(s["labels"][:3]),
+        out.append({"zone": s["zone"], "event": s["event"], "label": "; ".join(s["labels"][:3]), "pos": s["pos"],
                     "variants": [{"params": v["params"], "text_table": v["text_table"], "args": v["args"],
                                   "label": "; ".join(v["notes"][:2])} for v in s["variants"].values()]})
     return out
@@ -496,11 +531,14 @@ def lua_files(folder):
 def build(lsb):
     zones, zone_keys = load_zones(lsb)
     enums = load_enums(lsb)
+    places = load_places(lsb, zones)
     scripts = os.path.join(lsb, "scripts")
     stats = {"files": 0, "computed": 0, "no_zone": 0}
 
     def scan_file(path, **kw):
         found, skipped = scan(read(path), zones, enums, **kw)
+        for f in found:
+            f.pos = places.get((f.zone, norm(f.who))) if f.who else None
         stats["files"] += 1
         for k, n in skipped.items():
             stats[k] += n
@@ -560,6 +598,7 @@ def build(lsb):
     stats["scenes"] = sum(len(e["scenes"]) for s in storylines for e in s["entries"])
     stats["zones"] = len(by_zone)
     stats["zone_scenes"] = sum(len(r) for r in by_zone.values())
+    stats["placed"] = sum(1 for r in by_zone.values() for s in r if s["pos"])
     return {"storylines": storylines, "zones": zone_names, "by_zone": by_zone}, stats
 
 
@@ -581,6 +620,8 @@ def lua_scene(s, extra=""):
         if v["label"]:
             parts.append("label=" + lua_str(v["label"]))
         variants.append("{" + ",".join(parts) + "}")
+    if s.get("pos"):
+        extra += "pos={" + ",".join(f"{v:g}" for v in s["pos"]) + "},"
     return (f"{{zone={s['zone']},event={s['event']},label={lua_str(s['label'])},{extra}"
             f"variants={{{','.join(variants)}}}}}")
 
@@ -626,7 +667,8 @@ def main():
         f.write(text)
     os.replace(tmp, a.out)
     print(f"{a.out}: {stats['storylines']} storylines, {stats['entries']} missions and quests with {stats['scenes']} "
-          f"scenes; {stats['zones']} zones with {stats['zone_scenes']} scenes ({len(text) // 1024} KB, "
+          f"scenes; {stats['zones']} zones with {stats['zone_scenes']} scenes, {stats['placed']} of them with the "
+          f"place of the NPC that starts them ({len(text) // 1024} KB, "
           f"{stats['files']} files read)")
     print(f"left out: {stats['computed']} calls whose event id is not a number in the source, "
           f"{stats['no_zone']} outside a zone's table")

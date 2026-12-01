@@ -22,6 +22,7 @@
 MOD_NAME ?= mod-dev-utils
 PYTHON ?= python3
 LUAC ?= luac
+LUA ?= lua
 
 # vana-client's data folder (dirs::data_dir): macOS ~/Library/Application Support, Linux $XDG_DATA_HOME or
 # ~/.local/share; its mods are in vana-client/mods there.
@@ -86,13 +87,15 @@ check-python:
 
 check: check-python
 	@if command -v $(LUAC) >/dev/null; then \
-	  $(LUAC) -p init.lua && echo "init.lua: Lua syntax ok" && tools/check-globals.sh $(LUAC); \
+	  $(LUAC) -p init.lua cutscenes.lua && echo "init.lua, cutscenes.lua: Lua syntax ok" && tools/check-globals.sh $(LUAC); \
 	else \
 	  echo "init.lua: $(LUAC) not found, Lua syntax not checked (Homebrew: brew install lua)"; \
 	fi
 	@$(PYTHON) -I tools/check.py mod.toml
 	@$(PYTHON) -I -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' tools/lsb-client.py tools/lsb-blanks.py && echo "tools/lsb-client.py, lsb-blanks.py: Python syntax ok"
 	@$(PYTHON) -I -m unittest discover -s tools/tests
+	@if command -v $(LUA) >/dev/null; then $(LUA) tools/tests/cutscenes_test.lua; \
+	else echo "cutscenes.lua: $(LUA) not found, its test not run"; fi
 	@if [ -f data/catalogue.lua ] && command -v $(LUAC) >/dev/null; then \
 	  $(LUAC) -p data/catalogue.lua && echo "data/catalogue.lua: Lua syntax ok"; \
 	fi
@@ -195,10 +198,11 @@ gm: lsb-docker
 	 if [ "$$found" = 1 ]; then echo "$(NAME): GM level $(LEVEL) (changed: $$n). Log the character out and in again."; \
 	 else echo "no character named $(NAME) on the local server; it has: $$($(SQL) -N -e 'SELECT charname FROM chars;' | tr '\n' ' ')" >&2; exit 1; fi
 
-# The account, the character and the profile folder are made if missing; the character is made a GM every time.
-lsb-client: check-python lsb-up
+# The account, the character and the profile folder are made if missing; the character is made a GM every time,
+# and the profile has this mod linked, switched on and given the actions permission (//cs says the GM commands).
+lsb-client: check-python install lsb-up
 	@$(LSB_CLIENT) setup
 
 # Blocks until the game closes. The client is not built here: build it in the workspace (make build, or make app).
-lsb-play: check-python lsb-up
+lsb-play: check-python install catalogue lsb-up
 	@$(LSB_CLIENT) play

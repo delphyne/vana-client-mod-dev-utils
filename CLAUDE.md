@@ -3,7 +3,7 @@
 - The repo root is the mod folder (`mod.toml`, `init.lua`). `make install` links it into the client's mods folder
   (`~/.local/share/vana-client/mods/mod-dev-utils` on Linux, `~/Library/Application Support/vana-client/mods/mod-dev-utils`
   on macOS), so an edit is live after `/lua reload mod-dev-utils` in game; tell the user when one is needed.
-- `make check` before handing over: `luac -p init.lua` (Homebrew's Lua is 5.5, the client runs 5.4: avoid 5.5-only
+- `make check` before handing over: `luac -p` on `init.lua` and `cutscenes.lua` (Homebrew's Lua is 5.5, the client runs 5.4: avoid 5.5-only
   syntax), `tools/check-globals.sh` (every global must be the client's API or Lua's) and `tools/check.py` on
   `mod.toml`, which enforces the client's setting rules.
 - The API is vana-client's: `../vana-client/docs/modding/reference/` (our fork, delphyne/vana-client; upstream
@@ -45,7 +45,7 @@
   said `Could not look up entity <600, 17846872>`. The module is read when xi_map starts: a new one needs
   `make lsb-up` after `make lsb-down` (or the map container restarted), which drops a logged-in client's session.
 - `make catalogue` (`tools/catalogue.py`, tests in `tools/tests/`, run by `make check`) writes the git-ignored
-  `data/catalogue.lua` for the cutscene browser (not written yet) from the clone's `scripts/missions`,
+  `data/catalogue.lua` for the cutscene browser from the clone's `scripts/missions`,
   `scripts/quests` and `scripts/zones`, without running Lua: a tokenizer and the stack of tables and functions around
   each call. Shape: `storylines[] = { id, name, kind, entries[] = { name, file, scenes[] } }`, `zones[id] = name`,
   `by_zone[id][] = scene + source` (`""` for the zone's own scripts); a scene is
@@ -55,3 +55,21 @@
   `[7]` are the parameters and `text_table` the ninth (LSB's `lua_base_entity.cpp`); an onZoneIn gives a number or
   `{ event, text table, flags }` (`luautils.cpp`). The tests' scripts are written for them, not copied from LSB
   (LSB is GPL). Set `GIT_NO_LAZY_FETCH=1` for git in the clone.
+- `cutscenes.lua` (`require`d at the end of `init.lua`) is the cutscene browser, `//cs` (README, "The cutscene
+  browser"). It loads the catalogue on the first `//cs`, not when the mod loads (14 ms and 7 MB in plain Lua). It
+  asks for `actions` only, not `automation`: every play starts in a handler of the player's input (the typed `//cs`
+  or a `ui.on` event), and that handler itself sleeps and waits through the zone change, the event and the rest of a
+  queue, which keeps the input's standing (docs: `sleep`, `wait_until`); `//cs auto`'s loop is the same trick. So
+  never start a play from `events.on` or a timer. GM commands go out as `/say !...` through `commands.run`. An
+  event's end is `game.event()` going nil (then 1.5 s idle, for events a server script chains); `event_start` is
+  used only to notice a different id. `tools/tests/cutscenes_test.lua` (run by `make check` when `lua` is installed)
+  runs the file against stubs of the mod API with a pretend server; `lua tools/tests/cutscenes_test.lua real` uses
+  the made catalogue. `make lsb-client` and `make lsb-play` (so the workspace's `make cutscenes`) run `make install` first, and `tools/lsb-client.py` switches the mod on in the profile's `config.json` and gives it `actions` in the profile's `mod-data/grants.json`, on every run; `make lsb-play` also runs `make catalogue`. The player's own `grants.json` is never written.
+- Found in the first in-game run (2026-12-01) and built in: a server's own zone-in event can begin up to 10 s after
+  the zone does, after our `!cs` went out (LSB plays ours when it ends; `play_one` waits behind it); `!cs` plays an
+  event wherever the character stands, so a scene with an NPC goes out after `!pos` to 1.5 yalms in front of it
+  (`pos` in the catalogue; `!pos x y z <zone>` also does the zone change); `!release` in mid-scene leaves the
+  client black or in the event's area (a client bug, in the workspace's bug list), so `skip` / `stop` follow it
+  with `!zone` to Lower Jeuno (Port Jeuno from there) and `!pos <where we stood> <the zone>`: a zone change to the
+  zone we are in keeps the event's area (a second client bug, same list). The client sends one chat line a second
+  and refuses the next inside it ("...A command error occurred."), so `gm` spaces its lines 1.2 s apart.

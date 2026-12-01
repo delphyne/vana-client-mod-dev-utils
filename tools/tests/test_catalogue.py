@@ -38,6 +38,25 @@ xi.cutsceneFlag = { RESET_CAMERA = 0x01, NO_PCS = 0x02, OPENING_MODE = 0x80 }
 xi.mannequin = { cost = { POSE = 3 } }
 """
 
+NPCS_YAML = """npcs:
+
+  17780737:
+    script:       Darcia
+    display_name: Darcia
+    status:   cutscene_only
+
+  17780959:
+    script:       Darcia
+    at:           [-38.617, -1.000, -14.506, 25]
+    render:
+      look:
+        type:  standard
+
+  17780960:
+    script:       Waypoint
+    at:           [-34.922, 0.000, -30.966, 0]
+"""
+
 MISSION = """-----------------------------------
 -- Onward to Adoulin
 -- Seekers of Adoulin M1-3
@@ -191,6 +210,7 @@ class Catalogue(unittest.TestCase):
         write(j("scripts", "zones", "Eastern_Adoulin", "Zone.lua"), ZONE)
         write(j("scripts", "zones", "Bastok_Markets_[S]", "npcs", "Guard.lua"), NPC)
         write(j("scripts", "zones", "Not_A_Zone", "npcs", "Guard.lua"), NPC)
+        write(j("data", "zones", "lower_jeuno", "npcs.yaml"), NPCS_YAML)
         cls.cat, cls.stats = cat.build(cls.lsb)
 
     @classmethod
@@ -227,6 +247,14 @@ class Catalogue(unittest.TestCase):
         self.assertIsNone(offer["variants"][1]["args"])
         self.assertEqual(self.scene(scenes, 245, 10123)["label"], "Darcia")
         self.assertEqual(self.scene(scenes, 261, 3)["label"], "on zone-in")
+
+    def test_npc_places(self):
+        scenes = self.line("soa")["entries"][0]["scenes"]
+        self.assertEqual(self.scene(scenes, 245, 10123)["pos"], [-38.617, -1.0, -14.506, 25.0])  # the one with a place
+        self.assertEqual(self.scene(scenes, 245, 10120)["pos"], [-34.922, 0.0, -30.966, 0.0])
+        self.assertIsNone(self.scene(scenes, 245, 10121)["pos"])  # after an event: no NPC
+        self.assertIsNone(self.scene(scenes, 261, 3)["pos"])
+        self.assertIn("pos={-38.617,-1,-14.506,25},", cat.to_lua(self.cat, "abc"))
 
     def test_option_table(self):
         after = self.scene(self.line("soa")["entries"][0]["scenes"], 245, 10121)

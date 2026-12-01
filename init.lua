@@ -7,6 +7,7 @@
 --   /evlog: turns the event log on or off: each event's (cutscene's, NPC talk's) start and end, its message pages
 --     and menus, the zone dialogue lines and the zone changes, in the chat log and in vana-client.log.
 --     /evlog <note> prints the note as a mark there instead.
+--   //cs: the cutscene browser, for a private server (cutscenes.lua).
 
 --------------------------------------------------------------------------------------------------------------------
 -- Screenshots
@@ -152,3 +153,9 @@ commands.register("evlog", function(...)
   evlog.page, evlog.open, evlog.menu = nil, 0, nil
   evsay(evlog.on and ("on; game.event " .. (game.event() and "set" or "nil")) or "off")
 end)
+
+--------------------------------------------------------------------------------------------------------------------
+-- //cs: the cutscene browser (cutscenes.lua)
+--------------------------------------------------------------------------------------------------------------------
+
+require("cutscenes")

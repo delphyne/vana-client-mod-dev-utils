@@ -32,6 +32,7 @@ import sys
 HOST = "127.0.0.1"
 AUTH_PORT = 54231
 ACCOUNT = "cutscenes"
+MOD = "mod-dev-utils"
 PASSWORD = "cutscenes"
 FFXI = "FINAL FANTASY XI"
 # src/login/auth_session.h: the commands, and the replies to them.
@@ -110,6 +111,20 @@ def make_profile(a):
             with open(path, "w") as f:
                 json.dump(mine, f, indent=2)
 
+    # The cutscene browser is this mod: on in the profile whatever the player's own list says.
+    with open(path) as f:
+        mine = json.load(f)
+    mods = mine.setdefault("mods", [])
+    entry = next((m for m in mods if m.get("name") == MOD), None)
+    if entry is None or not entry.get("enabled"):
+        if entry is None:
+            mods.append({"name": MOD, "enabled": True})
+        else:
+            entry["enabled"] = True
+        with open(path, "w") as f:
+            json.dump(mine, f, indent=2)
+        print(f"profile: switched {MOD} on")
+
     mod_data = os.path.join(a.dir, "mod-data")
     src = os.path.join(a.data, "mod-data")
     if a.fresh and os.path.isdir(mod_data):
@@ -117,6 +132,20 @@ def make_profile(a):
     if not os.path.exists(mod_data) and os.path.isdir(src):
         shutil.copytree(src, mod_data)
         print(f"profile: copied the mod settings from {src}")
+
+    # The cutscene browser (//cs) says the GM commands itself, which needs the actions permission. It is given in
+    # the profile only: the player's own grants are theirs to give.
+    grants_path = os.path.join(mod_data, "grants.json")
+    grants = {}
+    if os.path.isfile(grants_path):
+        with open(grants_path) as f:
+            grants = json.load(f)
+    if "actions" not in grants.get(MOD, []):
+        grants[MOD] = sorted(set(grants.get(MOD, [])) | {"actions"})
+        os.makedirs(mod_data, exist_ok=True)
+        with open(grants_path, "w") as f:
+            json.dump(grants, f, indent=2)
+        print(f"profile: gave {MOD} the actions permission (for //cs)")
 
     creds = os.path.join(a.dir, "account.json")
     with open(os.open(creds, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:

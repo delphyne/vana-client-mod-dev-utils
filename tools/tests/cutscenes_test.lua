@@ -1,0 +1,315 @@
+-- cutscenes.lua against a pretend client: lua tools/tests/cutscenes_test.lua (from the mod's folder; make check
+-- runs it when lua is installed). The stubs below are the parts of vana-client's mod API the browser uses, with a
+-- scheduler for sleep and wait_until, and a server that answers !zone and !cs.
+
+local now, tasks, said, logged = 0, {}, {}, {}
+local world = { zone = 245, event = nil, permit = true, cs_works = true, pos = { x = 0, y = 0, z = 0 } }
+local handlers, windows, win_handler, cmds = {}, {}, nil, {}
+
+local function spawn(f, ...)
+  local co = coroutine.create(f)
+  local t = { co = co }
+  local function step(...)
+    local ok, kind, a, b = coroutine.resume(co, ...)
+    if not ok then error(debug.traceback(co, kind), 0) end
+    if coroutine.status(co) == "dead" then t.done = true return end
+    if kind == "sleep" then t.wake, t.test = now + a, nil else t.test, t.wake = a, b and now + b or nil end
+  end
+  t.step = step
+  tasks[#tasks + 1] = t
+  step(...)
+  return t
+end
+
+local function fire(name, ...)
+  for _, h in ipairs(handlers[name] or {}) do spawn(h, ...) end
+end
+
+-- Runs the world for some seconds in 0.1 s frames.
+local function advance(seconds)
+  for _ = 1, math.floor(seconds * 10 + 0.5) do
+    now = now + 0.1
+    if world.event then world.event.text.open = world.event.text.open + 0.1 end
+    if world.pending and now >= world.pending.at then
+      local p = world.pending
+      world.pending = nil
+      p.f()
+    end
+    for _, t in ipairs({ table.unpack(tasks) }) do
+      if not t.done then
+        if t.test then
+          if t.test() or (t.wake and now >= t.wake) then t.step() end
+        elseif t.wake and now >= t.wake then
+          t.step()
+        end
+      end
+    end
+  end
+end
+
+function sleep(s) coroutine.yield("sleep", s or 0) end
+function wait_until(test, timeout) if not test() then coroutine.yield("wait", test, timeout) end end
+function clock() return now end
+chat = { add = function(t) said[#said + 1] = t end }
+log = { info = function(t) logged[#logged + 1] = t end }
+res = { zone = function(id) return ({ [245] = "Lower Jeuno", [257] = "Eastern Adoulin", [261] = "Ceizak Battlegrounds" })[id] end }
+storage = { account = {} }
+events = { on = function(name, h) handlers[name] = handlers[name] or {} table.insert(handlers[name], h) end }
+game = { zone = function() return world.zone end, event = function() return world.event end,
+  player = function() return { pos = { x = world.pos.x, y = world.pos.y, z = world.pos.z } } end }
+client = { set_option = function(k, v) world[k] = v end }
+actions = { advance = function() world.advanced = (world.advanced or 0) + 1 world.event.text.open = 0 end }
+ui = {
+  window = function(id, spec)
+    windows[id] = { open = false, els = {} }
+    for _, e in ipairs(spec.elements) do if e.id then windows[id].els[e.id] = e end end
+  end,
+  update = function(id, el, fields)
+    local e = assert(windows[id], "no window").els[el]
+    assert(e, "no element " .. el)
+    for k, v in pairs(fields) do e[k] = v end
+  end,
+  get = function(id, el) return windows[id].els[el] end,
+  open = function(id) assert(windows[id], "no window").open = true end,
+  close = function(id) if windows[id] then windows[id].open = false end end,
+  is_open = function(id) return windows[id] and windows[id].open or false end,
+  on = function(_, h) win_handler = h end,
+}
+local sent = {}
+commands = {
+  register = function(name, h) cmds[name] = h end,
+  usage = function() return { "//cs" } end,
+  run = function(line)
+    if not world.permit then error("game actions need the actions or automation permission") end
+    -- The client's chat gate: one line a second, a second one inside it is refused.
+    if world.last_line and now - world.last_line < 1.0 - 1e-9 then error("FAILED: two chat lines within a second: " .. line, 0) end
+    world.last_line = now
+    sent[#sent + 1] = line
+    local zone = line:match("^/say !zone (%d+)$")
+    local cs = line:match("^/say !cs (%d+)")
+    local px, py, pz, pzone = line:match("^/say !pos (%S+) (%S+) (%S+) ?(%d*)$")
+    if px then
+      local function land() world.pos = { x = tonumber(px), y = tonumber(py), z = tonumber(pz) } end
+      if pzone ~= "" then
+        world.event = nil
+        world.pending = { at = now + 2, f = function() land() world.zone = tonumber(pzone) fire("zone_change", world.zone) end }
+      else
+        land()
+      end
+    elseif zone then
+      world.pending = { at = now + 2, f = function() world.zone = tonumber(zone) fire("zone_change", world.zone) end }
+    elseif cs and world.zone_in then -- the zone's own event is still loading: it plays first, then the one asked for
+      local own = world.zone_in
+      world.zone_in = nil
+      world.pending = { at = now + 3, f = function()
+        world.event = { text = { waiting = true, open = 0, lines = { "own" } } }
+        fire("event_start", own, world.zone, 1)
+        world.pending = { at = now + 4, f = function()
+          world.event = nil
+          fire("event_end", own, world.zone, false)
+          world.pending = { at = now + 0.5, f = function()
+            world.event = { text = { waiting = true, open = 0, lines = { "asked" } } }
+            fire("event_start", tonumber(cs), world.zone, 1)
+            world.played = tonumber(cs)
+            world.pending = { at = now + 5, f = function() world.event = nil fire("event_end", tonumber(cs), world.zone, false) end }
+          end }
+        end }
+      end }
+    elseif cs and world.cs_works then
+      world.pending = { at = now + 1, f = function()
+        world.event = { text = { waiting = true, open = 0, lines = { "hi" } } }
+        fire("event_start", tonumber(cs), world.zone, 1)
+        world.pending = { at = now + 5, f = function() world.event = nil fire("event_end", tonumber(cs), world.zone, false) end }
+      end }
+    elseif line == "/say !release" then
+      world.event, world.pending = nil, nil
+    end
+  end,
+}
+
+-- The catalogue: the real one when it has been made, else a small one of the same shape.
+local real = loadfile("data/catalogue.lua")
+local small = {
+  lsb = "test",
+  storylines = { { id = "soa", name = "Seekers of Adoulin", kind = "mission", entries = {
+    { name = "1-3 Onward to Adoulin", file = "x", scenes = {
+      { zone = 245, event = 10120, label = "Waypoint, onTrigger", variants = { { params = {} }, { params = { 1, 17299 }, label = "x" } } },
+      { zone = 261, event = 3, label = "on zone-in", variants = { { params = {} } } } } },
+    { name = "1-7 Meeting of the Minds", file = "y", scenes = {
+      { zone = 257, event = 1500, label = "Ploh Trishbahk, onTrigger", pos = { 100.58, -40.15, -63.83, 128 }, variants = { { params = {}, text_table = 0, args = "a, b" } } } } },
+  } } },
+  zones = { [245] = "Lower Jeuno", [257] = "Eastern Adoulin", [261] = "Ceizak Battlegrounds" },
+  by_zone = {
+    [245] = { { zone = 245, event = 10120, label = "Waypoint, onTrigger", source = "Seekers of Adoulin: 1-3", variants = { { params = {} } } } },
+    [257] = { { zone = 257, event = 4, label = "Inthius, onTrigger", source = "", variants = { { params = { 0, 0, 7 } } } } },
+    [261] = { { zone = 261, event = 3, label = "", source = "", variants = { { params = {} } } } },
+  },
+}
+local which = arg[1] == "real" and real and "real" or "small"
+function require(name)
+  assert(name == "data.catalogue")
+  if which == "none" then error("module not found") end
+  return which == "real" and real() or small
+end
+
+local function check(cond, what)
+  if not cond then error("FAILED: " .. what, 2) end
+end
+local function cs(...) spawn(cmds.cs, ...) end
+local function el(id) return windows.cs.els[id] end
+local function event(e) spawn(win_handler, "cs", e) end
+local function row(list, pattern)
+  for i, text in ipairs(el(list).rows) do if text:find(pattern, 1, true) then return i end end
+  error("no row with " .. pattern .. " in " .. list, 2)
+end
+
+dofile("cutscenes.lua")
+
+-- The window: storylines, then a line, then a mission, and back.
+cs()
+check(windows.cs.open, "//cs opens the window")
+check(#el("l1").rows >= 1 and el("l1").rows[row("l1", "Seekers of Adoulin")], "the lines are listed")
+event({ kind = "select", id = "l1", index = row("l1", "Seekers of Adoulin") })
+check(el("crumb").text == "Seekers of Adoulin", "the crumb names the line")
+check(el("l1").rows[1] == "< Back" and el("l1").rows[2]:find("Play the whole line", 1, true), "back and play all")
+event({ kind = "edit", id = "find", text = "meeting of" })
+check(#el("l1").rows == 3 and el("l1").rows[3]:find("1-7 Meeting of the Minds", 1, true), "typing narrows the list")
+event({ kind = "select", id = "l1", index = 3 })
+check(el("find").text == "", "opening a row clears the typed text")
+check(el("crumb").text == "Seekers of Adoulin > 1-7 Meeting of the Minds", "the crumb names the mission")
+local at = row("l1", "1500  Ploh Trishbahk, onTrigger")
+check(el("l1").rows[at]:find("Eastern Adoulin", 1, true), "a mission's scene names its zone")
+
+-- Play it: !zone, the wait, !cs, the window back with the row kept.
+event({ kind = "select", id = "l1", index = at })
+check(sent[1] == "/say !pos 99.080 -40.150 -63.830 257" and not windows.cs.open,
+  "another zone: !pos to a step in front of the NPC there, the window closed: " .. tostring(sent[1]))
+advance(3)
+check(#sent == 1, "no !cs until the zone has settled")
+advance(4)
+check(sent[2] and sent[2]:find("^/say !cs 1500"), "then !cs: " .. tostring(sent[2]))
+advance(3)
+check(world.event and not windows.cs.open, "the event runs, the window stays away")
+advance(8)
+check(windows.cs.open and el("l1").rows[at]:find("1500", 1, true), "the window is back with its rows as they were")
+check(el("status").text:find("Played", 1, true), "the status says so: " .. el("status").text)
+check(storage.account.cs_last.event == 1500, "the last scene is kept")
+
+-- Again, from storage as JSON gives it back (floats), in the zone already.
+storage.account.cs_last = { zone = 257.0, event = 1500.0, params = { 1.0, 2.0 }, text_table = 0.0, name = "x" }
+sent = {}
+cs("again")
+check(sent[1] == "/say !cs 1500 1 2 0 0 0 0 0 0 0", "again: " .. tostring(sent[1]))
+advance(3)
+check(world.event, "the scene runs")
+
+-- Stop in the middle: the event is released and the zone loaded again where we stand.
+cs("stop")
+check(sent[2] == "/say !release", "stop releases the running event: " .. tostring(sent[2]))
+advance(2)
+check(sent[3] == "/say !zone 245", "then out of the zone: " .. tostring(sent[3]))
+advance(6)
+check(sent[4] == "/say !pos 99.080 -40.150 -63.830 257", "and back to where we stood: " .. tostring(sent[4]))
+advance(8)
+check(not world.event and world.zone == 257 and windows.cs.open, "and the window is back")
+
+-- In the zone but away from the NPC: !pos alone, then the scene.
+world.pos = { x = 0, y = 0, z = 0 }
+sent = {}
+storage.account.cs_last = { zone = 257, event = 1500, params = {}, pos = { 100.58, -40.15, -63.83, 128 }, name = "x" }
+cs("again")
+check(sent[1] == "/say !pos 99.080 -40.150 -63.830", "in the zone: !pos alone: " .. tostring(sent[1]))
+advance(2)
+check(sent[2] == "/say !cs 1500", "then the scene: " .. tostring(sent[2]))
+advance(10)
+
+-- Back twice, the zones page, a zone's rows.
+event({ kind = "select", id = "l1", index = 1 })
+event({ kind = "select", id = "l1", index = 1 })
+check(el("crumb").text == "Storylines", "back to the lines")
+event({ kind = "set", id = "tabs", index = 2 })
+event({ kind = "select", id = "l2", index = row("l2", "Eastern Adoulin") })
+check(el("crumb").text == "Eastern Adoulin (zone 257)" and #el("l2").rows > 1, "a zone's scenes")
+
+-- Search, and a result that is a mission opens on the Storylines page.
+event({ kind = "set", id = "tabs", index = 3 })
+check(el("crumb").text:find("two letters", 1, true), "search asks for text")
+event({ kind = "edit", id = "find", text = "onward to adoulin" })
+local hit = row("l3", "Seekers of Adoulin: 1-3 Onward to Adoulin")
+event({ kind = "select", id = "l3", index = hit })
+check(el("tabs").at == 1 and el("crumb").text == "Seekers of Adoulin > 1-3 Onward to Adoulin", "a found mission opens")
+
+-- A queue: the mission's scenes in order, across a zone change.
+sent = {}
+world.zone = 245
+event({ kind = "select", id = "l1", index = row("l1", "Play all") })
+advance(40)
+local order = {}
+for _, line in ipairs(sent) do order[#order + 1] = line:match("!(%a+ %d+)") end
+check(table.concat(order, ", "):find("cs 10120, zone 261, cs 3", 1, true), "the queue's order: " .. table.concat(order, ", "))
+check(windows.cs.open, "the window is back after the queue")
+
+-- Typed forms.
+sent = {}
+world.zone = 261
+cs("play", "261", "34", "1", "2")
+check(sent[1] == "/say !cs 34 1 2 0 0 0 0 0 0", "play with parameters: " .. tostring(sent[1]))
+advance(10)
+sent = {}
+cs("play", "261", "x")
+check(#sent == 0 and said[#said]:find("//cs play", 1, true), "a bad number is refused")
+cs("play", "261", "34")
+check(sent[1] == "/say !cs 34", "play without parameters")
+advance(2)
+cs("skip")
+check(sent[2] == "/say !release", "skip releases")
+advance(20)
+check(sent[3] == "/say !zone 245" and sent[4] and sent[4]:find("^/say !pos .* 261$") and world.zone == 261,
+  "and goes out of the zone and back: " .. tostring(sent[4]))
+sent = {}
+cs("skip")
+check(#sent == 0 and said[#said]:find("no event", 1, true), "skip without an event does nothing")
+
+-- An event that never begins.
+world.cs_works = false
+cs("play", "261", "99")
+advance(25)
+check(said[#said]:find("did not begin", 1, true), "a scene that does not start is reported: " .. said[#said])
+world.cs_works = true
+
+-- The server's zone-in event begins after our !cs: ours is waited for behind it, and asked for once only.
+sent, world.zone_in = {}, 878
+cs("play", "261", "7")
+advance(5)
+check(said[#said]:find("own event 878 plays first", 1, true), "the server's own event is noticed: " .. said[#said])
+advance(6)
+check(world.played == 7 and world.event, "then the one asked for runs")
+advance(8)
+check(#sent == 1 and not world.event, "asked for once: " .. #sent)
+
+-- Manual page.
+sent = {}
+el("mzone").text, el("mevent").text, el("mparams").text = "261", "7", "5"
+event({ kind = "press", id = "mplay", index = 1 })
+check(sent[1] == "/say !cs 7 5 0 0 0 0 0 0 0", "the manual page plays: " .. tostring(sent[1]))
+advance(10)
+
+-- Speed and auto-advance.
+cs("speed", "3")
+check(world.cutscene_speed == 3, "speed")
+cs("auto", "1")
+cs("play", "261", "34")
+advance(4)
+check((world.advanced or 0) >= 1, "auto-advance moved a waiting line on")
+cs("auto")
+local n = world.advanced
+advance(6)
+check(world.advanced == n, "auto-advance off")
+
+-- Without the permission.
+world.permit = false
+cs("play", "261", "34")
+check(said[#said]:find("/lua grant mod-dev-utils actions", 1, true), "the missing permission is named")
+advance(3)
+
+print(("cutscenes.lua: %s catalogue, ok"):format(which))

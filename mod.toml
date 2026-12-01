@@ -1,9 +1,9 @@
 id = "mod-dev-utils"
 name = "Mod Dev Utils"
-version = "1.2.0"
-description = "Tools for writing mods: a screenshot of the whole game window with every visible UI element, an FPS counter, and a log of what events (cutscenes, NPC talks) do."
+version = "1.3.0"
+description = "Tools for writing mods: a screenshot of the whole game window with every visible UI element, an FPS counter, a log of what events (cutscenes, NPC talks) do, and a cutscene browser for a private server."
 authors = ["delphyne"]
-permissions = []
+permissions = ["actions"]
 
 [settings.key]
 type = "key"
@@ -26,3 +26,17 @@ args = ""
 [commands.evlog]
 help = "Turns the event log on or off: each cutscene's or NPC talk's start, end, message pages and menus, in the chat log. With a note, prints the note as a mark instead."
 args = "[note]"
+
+[commands.cs]
+help = "Opens or closes the cutscene browser: plays any event on a private server (LandSandBoat) with its GM commands."
+args = ""
+forms = [
+  { args = "play <zone> <event> [parameters...]", help = "Plays one event: !zone if we are elsewhere, then !cs. Up to 8 parameters, then the text table." },
+  { args = "again", help = "Plays the last one again." },
+  { args = "skip", help = "Ends the event that is running (!release), then leaves the zone and comes back, which clears what a scene cut short leaves on screen. A queue goes on." },
+  { args = "stop", help = "The same, and the rest of a queue is dropped." },
+  { args = "speed <1-4>", help = "Events play this many times faster." },
+  { args = "auto [seconds|off]", help = "Moves waiting dialogue on by itself after that many seconds (3 at first); alone, turns it on or off." },
+  { args = "weather <id|name>", help = "Sets the zone's weather (!setweather)." },
+  { args = "time <seconds>", help = "Sets the server's clock that many seconds from the real one (!addtime; 144 is a Vana'diel hour, 0 puts it back)." },
+]
