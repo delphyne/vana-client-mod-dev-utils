@@ -81,13 +81,31 @@ What to expect:
   and the profile folder.
   `make lsb-pull`, `make lsb-build` and `make lsb-up` move it to LSB's newest commit.
 
+### A list of the scenes
+
+```sh
+make catalogue
+```
+
+reads the clone's scripts (it needs the clone, not the running server) and writes `data/catalogue.lua`: every event
+a script starts with a number for its id, as a scene, by mission and quest line in order and by zone. For Seekers of
+Adoulin 1-7, "Meeting of the Minds", it has event 1500 in zone 257, so `!zone 257` and `!cs 1500` play the dinner.
+
+- Each different set of parameters a scene is started with is listed as a variant, to pass on after the id
+  (`!cs <id> <p1> ... <p8> <text table>`). A parameter the script works out as it runs (the player's gil, the time)
+  is written as 0, and the variant keeps the script's own text in `args`.
+- Left out: the calls whose event id is worked out as the script runs (about 170), and helper functions
+  outside a zone's table (about 60). The command prints both counts.
+- The file is not in git; make it again after `make lsb-pull`. The cutscene browser that will read it is not written
+  yet, so for now it is a list to search by hand.
+
 ## Install
 
 ```sh
 make install
 ```
 
-checks the mod (`make check`: Lua syntax with `luac`, if installed, and `mod.toml`'s rules with Python 3.11 or newer)
+checks the mod (`make check`: Lua syntax with `luac`, if installed, `mod.toml`'s rules with Python 3.11 or newer, and the tools' tests)
 and links this folder into the client's mods folder as `mod-dev-utils`. Then in the client: Config > Settings > Mods,
 switch on Mod Dev Utils, and `/lua load mod-dev-utils` (or log in again). `make uninstall` removes the link.
 

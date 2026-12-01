@@ -12,6 +12,7 @@
 #                     throwaway profile (CHAR=Name for another character; FRESH=1 takes your settings again)
 #   make lsb-client   only make that profile, account and character
 #   make lsb-ps, lsb-logs [S=map], lsb-pull, lsb-build, lsb-wipe: see `make help`
+#   make catalogue    list LSB's events (by mission and quest line, and by zone) in data/catalogue.lua
 #
 # The Python tools use the standard library only: no virtualenv or packages, just python3 (3.11 or newer for the
 # manifest check).
@@ -56,7 +57,7 @@ LSB_CLIENT = $(PYTHON) -I tools/lsb-client.py --dir "$(CLIENT_DIR)" --bin "$(CLI
              $(foreach k,race face size job nation,$(if $($(k)),--$(k) $($(k))))
 
 .DEFAULT_GOAL := help
-.PHONY: help install uninstall check check-python \
+.PHONY: help install uninstall check check-python catalogue \
         lsb-up lsb-down lsb-ps lsb-logs lsb-pull lsb-build lsb-wipe lsb-docker lsb-clone lsb-image lsb-meshes gm lsb-play lsb-client lsb-blanks
 
 help:
@@ -76,6 +77,8 @@ help:
 	@echo "make lsb-ps      what is running          make lsb-logs [S=map]   follow the logs (of one service)"
 	@echo "make lsb-pull    move the clone to LSB's newest commit, then: make lsb-build, make lsb-up"
 	@echo "make lsb-build   build the image again    make lsb-wipe CONFIRM=1 delete the database and the profile"
+	@echo "make catalogue   read the clone's scripts and write data/catalogue.lua: the events of each mission and"
+	@echo "                 quest line and of each zone, with the parameters they are started with (no Docker needed)"
 
 check-python:
 	@command -v $(PYTHON) >/dev/null || { echo "$(PYTHON) not found: install Python 3.11 or newer" >&2; exit 1; }
@@ -89,6 +92,10 @@ check: check-python
 	fi
 	@$(PYTHON) -I tools/check.py mod.toml
 	@$(PYTHON) -I -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' tools/lsb-client.py tools/lsb-blanks.py && echo "tools/lsb-client.py, lsb-blanks.py: Python syntax ok"
+	@$(PYTHON) -I -m unittest discover -s tools/tests
+	@if [ -f data/catalogue.lua ] && command -v $(LUAC) >/dev/null; then \
+	  $(LUAC) -p data/catalogue.lua && echo "data/catalogue.lua: Lua syntax ok"; \
+	fi
 
 # A link, not a copy: `git pull` here updates the mod, and /lua reload $(MOD_NAME) loads it. An existing link is
 # repointed; anything else under that name is left alone.
@@ -154,6 +161,11 @@ lsb-meshes: lsb-docker
 lsb-blanks: check-python lsb-clone
 	@$(PYTHON) -I tools/lsb-blanks.py --lsb "$(LSB_DIR)" --out "$(LSB_MODULES)" \
 	  $(if $(GAME),--game "$(GAME)") $(if $(CLIENT_CONFIG),--config "$(CLIENT_CONFIG)")
+
+# The scenes for the cutscene browser, read from the clone's scripts (nothing of LSB's is run). The file is
+# git-ignored: make it again after make lsb-pull.
+catalogue: check-python lsb-clone
+	@$(PYTHON) -I tools/catalogue.py --lsb "$(LSB_DIR)" --out data/catalogue.lua
 
 lsb-up: lsb-image lsb-meshes lsb-blanks
 	$(COMPOSE) up --detach --wait

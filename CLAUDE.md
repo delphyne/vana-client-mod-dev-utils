@@ -44,3 +44,14 @@
   2026-12-01: `!cs 34` in zone 261 started the event, the client asked for index 0x258 for ever, and the map log
   said `Could not look up entity <600, 17846872>`. The module is read when xi_map starts: a new one needs
   `make lsb-up` after `make lsb-down` (or the map container restarted), which drops a logged-in client's session.
+- `make catalogue` (`tools/catalogue.py`, tests in `tools/tests/`, run by `make check`) writes the git-ignored
+  `data/catalogue.lua` for the cutscene browser (not written yet) from the clone's `scripts/missions`,
+  `scripts/quests` and `scripts/zones`, without running Lua: a tokenizer and the stack of tables and functions around
+  each call. Shape: `storylines[] = { id, name, kind, entries[] = { name, file, scenes[] } }`, `zones[id] = name`,
+  `by_zone[id][] = scene + source` (`""` for the zone's own scripts); a scene is
+  `{ zone, event, label, variants[] = { params, text_table?, args?, label? } }`. `params` has no trailing zeros
+  and 0 for a parameter that is not a number or an enum (then `args` is the call's text). Enums come from
+  `data/enums/*.yaml` (keys upper-cased under `meta.lua.table`) and `scripts/enum/*.lua`. An option table's `[0]` to
+  `[7]` are the parameters and `text_table` the ninth (LSB's `lua_base_entity.cpp`); an onZoneIn gives a number or
+  `{ event, text table, flags }` (`luautils.cpp`). The tests' scripts are written for them, not copied from LSB
+  (LSB is GPL). Set `GIT_NO_LAZY_FETCH=1` for git in the clone.

@@ -1,2 +1,4 @@
 .DS_Store
 build/
+data/catalogue.lua
+__pycache__/
