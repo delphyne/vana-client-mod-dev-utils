@@ -9,6 +9,13 @@ A small [vana-client](https://github.com/lenonk/vana-client) mod with tools for 
   `/lua set mod-dev-utils key <key>` (`^f12` is Ctrl+F12), empty for none.
 - **FPS.** `/showfps` shows the frames drawn a second in the upper left corner, counted over half a second;
   `/showfps` again hides it. It is off when the mod loads.
+- **Event log.** `/evlog` turns on a log of what events (cutscenes and NPC talks) do, as a mod sees them: each
+  event's start and end (`event_start` / `event_end`: its id, zone, the actor it is about, and whether it was cut
+  short), each message page (`game.event().text`: its actor and lines) and menu (question and options), the zone
+  dialogue lines (`zone_text`) and the zone changes. Every line goes to the chat log and to `vana-client.log` with
+  `evlog:` in front. `/evlog` again turns it off; it is off when the mod loads. `/evlog <note>` prints
+  `evlog: mark <note>` instead and leaves the log on or off as it was, to say in the log what was being tried. The start and end lines need a
+  client that has the `event_start` and `event_end` events; an older one prints the rest.
 
 ## Install
 

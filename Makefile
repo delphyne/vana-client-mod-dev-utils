@@ -1,4 +1,4 @@
-# vana-client-mod-dev-utils: tools for writing vana-client mods (a full-window screenshot, an FPS counter).
+# vana-client-mod-dev-utils: tools for writing vana-client mods (a full-window screenshot, an FPS counter, an event log).
 #
 #   make install      check the mod, then link this folder into vana-client's mods folder as "mod-dev-utils"
 #   make uninstall    remove that link
