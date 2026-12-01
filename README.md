@@ -116,6 +116,9 @@ elsewhere, waits for the zone, says `!cs <event> ...`, and brings the window bac
 - A scene an NPC starts is played from a step in front of that NPC (`!pos`; the catalogue has the NPC's place from
   LSB's data), since its cameras and walks are laid out for someone standing there. The event still runs on your
   character, not on the NPC as a real talk does, so a scene that moves or turns "the NPC talked to" can look off.
+- Inside a building the room can come up bare (no counters or furniture): an interior loads when you walk through
+  its doorway, and `!pos` puts you inside without crossing it. Walk out of the door and back in, then play the
+  scene; the interior stays while you are near it.
 - A scene cut short leaves the client as the script had it (a black screen, the event's own area in place of the
   zone), so skip and stop follow the `!release` with a trip to another zone and back.
 - Typing narrows whatever list is showing. The buttons under it play the last scene again, end the running scene
@@ -123,7 +126,7 @@ elsewhere, waits for the zone, says `!cs <event> ...`, and brings the window bac
 
 | Command | |
 | --- | --- |
-| `//cs play <zone> <event> [parameters...]` | Plays one event; up to 8 parameters, then the text table. |
+| `//cs play <zone> <event> [parameters...]` | Plays one event; up to 8 parameters, then the text table. It stands in front of the event's NPC first when the catalogue lists the event with one. |
 | `//cs again` | Plays the last one again (kept between sessions). |
 | `//cs skip` | Ends the running event (`!release`), then leaves the zone and comes back; a queue goes on with its next scene. |
 | `//cs stop` | The same, and the rest of a queue is dropped. |

@@ -2,7 +2,8 @@
 --
 --   //cs                       opens or closes the browser: the scenes by mission and quest line, by zone, by search,
 --                              or a zone and event id typed in
---   //cs play <zone> <event> [parameters...]    plays one event (up to 8 parameters, then the text table)
+--   //cs play <zone> <event> [parameters...]    plays one event (up to 8 parameters, then the text table), from
+--                              in front of its NPC when the catalogue lists the event with one
 --   //cs again                 plays the last one again
 --   //cs skip                  ends the event that is running (!release), then leaves the zone and comes back,
 --                              which clears what a scene cut short leaves on screen; a queue goes on
@@ -509,6 +510,14 @@ local function numbers(text)
   return out
 end
 
+-- Where the catalogue has the NPC that starts this event standing, if it lists the event with one.
+local function place(zone, event)
+  local c = catalogue()
+  for _, s in ipairs(c and c.by_zone[zone] or {}) do
+    if s.event == event and s.pos then return s.pos, s.label end
+  end
+end
+
 -- A playable from a zone, an event and the words after them (up to 8 parameters, then the text table).
 local function typed(zone, event, words)
   local z, e = tonumber(zone), tonumber(event)
@@ -518,7 +527,9 @@ local function typed(zone, event, words)
   end
   local p = { zone = math.floor(z), event = math.floor(e), params = {}, text_table = rest[9] }
   for i = 1, math.min(#rest, 8) do p.params[i] = rest[i] end
-  p.name = ("%s %d (typed)"):format(zone_name(p.zone), p.event)
+  local label
+  p.pos, label = place(p.zone, p.event)
+  p.name = ("%s %d: %s"):format(zone_name(p.zone), p.event, label and label ~= "" and label or "(typed)")
   return p
 end
 
@@ -529,6 +540,7 @@ local function again()
     return
   end
   last.params = last.params or {}
+  last.pos = last.pos or place(last.zone, last.event) -- one kept before the catalogue had places
   play({ last })
 end
 
