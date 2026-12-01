@@ -1,6 +1,7 @@
 # vana-client-mod-dev-utils
 
-A small [vana-client](https://github.com/lenonk/vana-client) mod with tools for writing mods. It was
+A small [vana-client](https://github.com/lenonk/vana-client) mod with tools for writing mods, and a local server to
+play cutscenes on ([below](#a-local-server-for-playing-cutscenes)). It was
 `vana-client-screenshotter`; the screenshot command is unchanged.
 
 - **Screenshots.** `/ss` (or `//ss`, `//screenshot`) saves the full game window with every visible UI element (the
@@ -16,6 +17,69 @@ A small [vana-client](https://github.com/lenonk/vana-client) mod with tools for 
   `evlog:` in front. `/evlog` again turns it off; it is off when the mod loads. `/evlog <note>` prints
   `evlog: mark <note>` instead and leaves the log on or off as it was, to say in the log what was being tried. The start and end lines need a
   client that has the `event_start` and `event_end` events; an older one prints the rest.
+
+## A local server, for playing cutscenes
+
+`make lsb-up` runs a [LandSandBoat](https://github.com/LandSandBoat/server) server on this machine in Docker. Logged
+in to it as a GM, the server's `!cs` command plays any event (cutscene or NPC talk) of the zone you are in, with your
+mods running as in any session.
+
+It needs Docker (Docker Desktop on macOS) and about 6 GB of disk. The first run clones LSB into
+`~/.cache/vana-cutscenes/lsb` (`LSB_DIR=...` for another place), builds the server from it (about 10 minutes),
+downloads LSB's meshes and imports the database; later ones only start the containers. Every port is published on
+127.0.0.1 only, so nothing outside this machine reaches it.
+
+```sh
+make lsb-play
+```
+
+starts the server and then vana-client already in the game, as a GM character made for this. The first run makes
+what is missing, without a question: the account `cutscenes`, the character `Cutscene` (`CHAR=Name` for another;
+`race=`, `face=`, `size=`, `job=`, `nation=` choose a new one's looks, job and city) and its GM level. The client
+has to be built already (the binary in `../vana-client/target/release`, or `CLIENT_BIN=...`), and no other
+vana-client may be running. `make lsb-client` does everything but start the client.
+
+The client runs from a throwaway profile in `~/.cache/vana-cutscenes/client` (`CLIENT_DIR=...`), so your own
+login, settings and macros are not touched, and a settings sync never sees the local character:
+
+- its `config.json` is a copy of yours pointed at 127.0.0.1, with your saved logins left out, and its `mod-data` a
+  copy of your mod settings, both taken once (`FRESH=1` takes them again);
+- its log, chat history and certificate pins are there too;
+- its game folder is links to yours, except `USER`, where the client keeps macros and the like by character id.
+
+Your mods folder and UI layout are the ones you play with. Delete the profile folder whenever you like; the next
+`make lsb-play` makes it again. The window says `[test]` in its title and does not take the keyboard as it opens:
+that is how the client marks a run that was logged in for you.
+
+To log in by hand instead (your own profile): on the login screen set Server Type to Private and Server to
+`127.0.0.1`, pick Create account, log in, create a character, then `make gm NAME=<character>` and log in again.
+
+Then, in the chat line (LSB's own commands, `scripts/commands/` in its clone):
+
+| | |
+| --- | --- |
+| `!zone <zone id>` | go to a zone |
+| `!cs <event id> [up to 8 parameters] [text table]` | play that event of the current zone |
+| `!release` | end an event that is stuck |
+| `!pos <x> <y> <z> [zone id]`, `!setweather <weather id>` | move to a place; set the weather |
+| `!time` | print the game's time (it does not set it) |
+
+For example `!zone 257`, then `!cs 1500` plays the dinner at the castle in Eastern Adoulin.
+
+What to expect:
+
+- An event started with `!cs` is the server's `startEvent` and nothing more: LSB's update and finish handlers run
+  only where they match that event, and they can change the character's missions and quests.
+- An event waits to start until the server has answered for every actor its script names. LSB's data lacks some
+  that retail has (Ceizak Battlegrounds' event 34 uses one), so `make lsb-up` writes a server module with a blank
+  hidden NPC for each entity your game files name and LSB does not have (`tools/lsb-blanks.py`; 75 in 11 zones on
+  the December 2026 files, read from the game folder in your client's config, or `GAME=<.../FINAL FANTASY XI>`).
+  The module is generated into `~/.cache/vana-cutscenes/modules`, not kept here. If `!cs` seems to do nothing, the
+  client's log says `event 0x..: asking for N actors` every two seconds and `make lsb-logs S=map` names the entity.
+- A scene that the game starts on entering a zone is played as an ordinary event, and may differ a little.
+- `make lsb-down` stops the server and keeps its accounts and characters; `make lsb-wipe CONFIRM=1` deletes them
+  and the profile folder.
+  `make lsb-pull`, `make lsb-build` and `make lsb-up` move it to LSB's newest commit.
 
 ## Install
 

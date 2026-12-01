@@ -22,3 +22,25 @@
   events in game and is meant for the cutscene browser and the Spoken port; it declares no permission, so it does
   not hook packets.
 - Never stop or restart the user's running game without asking.
+- The local LandSandBoat server (`docker/compose.yml`, the Makefile's `lsb-*` and `gm` targets; README, "A local
+  server") is for playing events with `!zone` / `!cs`. LSB's clone is in `~/.cache/vana-cutscenes/lsb` (`LSB_DIR`),
+  outside this folder on purpose: the client links this folder as the mod. The image `vana-lsb/server:local` is built
+  from that clone with LSB's `docker/ubuntu.Dockerfile`; the compose project is `vana-lsb`, and its volumes
+  (`vana-lsb_database`, `_certs`, `_navmeshes`, `_ximeshes`) hold everything that lasts. Ports are on 127.0.0.1
+  only. `XI_LOGIN_VER_LOCK: 0` lets any client version in (LSB's `CLIENT_VER` moves with retail). The zone address
+  the lobby hands the client is `zone_settings.zoneip`, 127.0.0.1 in LSB's SQL, which is the published UDP port.
+  `make lsb-wipe` deletes the user's local characters: never run it without asking.
+- `make lsb-play` (`tools/lsb-client.py`) is the headless way in: it makes the account `cutscenes` (password the
+  same; fixed on purpose, the server is loopback only) with a JSON request to the auth port, the character with the
+  client's own `login --create-char`, sets `chars.gmlevel`, and starts `vana-client play --credentials ...
+  --character ...` with `FFXI_CONFIG` on a config copy in `~/.cache/vana-cutscenes/client`. The user asked
+  (2026-12-01) that this login never reach their settings or the settings sync: `FFXI_CONFIG` moves the log, chat,
+  pins and mod-data beside the copy, and the profile's `game/` is links to the real game folder with a `USER` of
+  its own. The mods folder and `ui/` stay the user's. It never builds the client and refuses while one runs.
+- `tools/lsb-blanks.py` (run by `make lsb-up`) writes the LSB module `blanks` into `~/.cache/vana-cutscenes/modules`
+  (`LSB_MODULES`; the compose file mounts it and a generated `init.txt`, and cannot be read without that variable,
+  so use the Makefile's `$(COMPOSE)`). It adds a blank NPC for each entity id in retail's per-zone name file (DAT
+  0x1a40 + zone, 0x150db + zone from 256) that LSB's `data/zones/<zone>/npcs.yaml` and `mobs.yaml` lack. Found
+  2026-12-01: `!cs 34` in zone 261 started the event, the client asked for index 0x258 for ever, and the map log
+  said `Could not look up entity <600, 17846872>`. The module is read when xi_map starts: a new one needs
+  `make lsb-up` after `make lsb-down` (or the map container restarted), which drops a logged-in client's session.

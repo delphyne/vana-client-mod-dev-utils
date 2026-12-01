@@ -1,0 +1,126 @@
+# A LandSandBoat server on this machine, for playing cutscenes on demand (`make lsb-up`, see the README).
+#
+# Made from LSB's docker/README.md example and dev.docker-compose.yml. What differs:
+# - The image is built here from the clone in LSB_DIR (`make lsb-build`), so it has this machine's architecture.
+# - Every port is published on 127.0.0.1 only: the server is not reachable from the network.
+# - VER_LOCK is off, so a client older or newer than the server's CLIENT_VER can log in.
+# - NEW_CHARACTER_CUTSCENE is off, so a new character's first login goes straight into its nation's city.
+# - A generated module adds a blank NPC for each entity the retail files name and LSB lacks (tools/lsb-blanks.py);
+#   without them an event that uses one never starts.
+# - The database, the TLS certificate and the meshes are in named volumes and survive `make lsb-down`.
+#
+# The passwords are fixed and public; they guard nothing, since the database is not published at all.
+
+name: vana-lsb
+
+x-dbcreds: &dbcreds
+  MARIADB_DATABASE: xidb
+  MARIADB_USER: xiadmin
+  MARIADB_PASSWORD: 'password'
+
+x-common: &common
+  image: vana-lsb/server:local
+  pull_policy: never
+  environment: &env
+    <<: *dbcreds
+    XI_NETWORK_SQL_HOST: database
+    XI_NETWORK_SQL_PORT: 3306
+    XI_NETWORK_ZMQ_IP: world
+    XI_NETWORK_TLS_KEY: /server/certs/login.key
+    XI_NETWORK_TLS_CERT: /server/certs/login.cert
+    XI_LOGIN_VER_LOCK: 0
+    XI_MAIN_NEW_CHARACTER_CUTSCENE: 0
+  volumes:
+    - certs:/server/certs
+    - navmeshes:/server/navmeshes
+    - ximeshes:/server/ximeshes
+    # Made by `make lsb-blanks` (tools/lsb-blanks.py): blank NPCs for the entities LSB's zone data lacks.
+    - ${LSB_MODULES:?run this through the Makefile (make lsb-up)}/init.txt:/server/modules/init.txt:ro
+    - ${LSB_MODULES}/blanks:/server/modules/blanks:ro
+
+x-after-db: &after-db
+  database:
+    condition: service_healthy
+    restart: true
+  database-update:
+    condition: service_completed_successfully
+
+services:
+  database:
+    image: mariadb:12.3
+    restart: unless-stopped
+    command: ['--character-set-server=utf8mb4', '--collation-server=utf8mb4_general_ci']
+    environment:
+      <<: *dbcreds
+      MARIADB_RANDOM_ROOT_PASSWORD: true
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 10s
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Imports LSB's SQL on a new database and brings an existing one up to the image's; the character tables are kept.
+  database-update:
+    <<: *common
+    command: ["python", "/server/tools/dbtool.py", "update"]
+    depends_on:
+      database:
+        condition: service_healthy
+
+  connect:
+    <<: *common
+    command: ["/server/xi_connect"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:54001:54001"
+      - "127.0.0.1:54230:54230"
+      - "127.0.0.1:54231:54231"
+    depends_on: *after-db
+
+  search:
+    <<: *common
+    command: ["/server/xi_search"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:54002:54002"
+    depends_on: *after-db
+
+  profile:
+    <<: *common
+    command: ["/server/xi_profile"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:51220:51220"
+      - "127.0.0.1:51240:51240"
+    depends_on: *after-db
+
+  world:
+    <<: *common
+    command: ["/server/xi_world"]
+    restart: unless-stopped
+    depends_on: *after-db
+
+  map:
+    <<: *common
+    command: ["/server/xi_map"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:54230:54230/udp"
+    depends_on:
+      <<: *after-db
+      world:
+        condition: service_started
+
+volumes:
+  certs:
+  database:
+  # Made and filled by `make lsb-meshes`; `make lsb-wipe` leaves them (they are only a download).
+  navmeshes:
+    name: vana-lsb_navmeshes
+    external: true
+  ximeshes:
+    name: vana-lsb_ximeshes
+    external: true

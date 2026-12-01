@@ -4,6 +4,15 @@
 #   make uninstall    remove that link
 #   make check        Lua syntax (with luac, if installed) and mod.toml's rules (tools/check.py)
 #
+# A LandSandBoat server on this machine, for playing any cutscene with GM commands (README, "A local server"):
+#   make lsb-up       clone LSB, build its image, load the meshes (each only the first time), start the server
+#   make lsb-down     stop it; the database (accounts, characters) is kept
+#   make gm NAME=...  make that character a GM, so the server's ! commands work (LEVEL=0 takes it back)
+#   make lsb-play     start the server, then vana-client logged in to it as a GM character made for this, from a
+#                     throwaway profile (CHAR=Name for another character; FRESH=1 takes your settings again)
+#   make lsb-client   only make that profile, account and character
+#   make lsb-ps, lsb-logs [S=map], lsb-pull, lsb-build, lsb-wipe: see `make help`
+#
 # The Python tools use the standard library only: no virtualenv or packages, just python3 (3.11 or newer for the
 # manifest check).
 #
@@ -24,13 +33,49 @@ endif
 MODS_DIR ?= $(DATA_DIR)/vana-client/mods
 LINK = $(MODS_DIR)/$(MOD_NAME)
 
+# The local server. LSB_DIR is a full clone of LandSandBoat, kept outside this folder (the client links this folder
+# as the mod, so it stays small); phase 2's catalogue reads its scripts too.
+LSB_DIR ?= $(HOME)/.cache/vana-cutscenes/lsb
+LSB_REPO ?= https://github.com/LandSandBoat/server
+LSB_IMAGE = vana-lsb/server:local
+MESH_IMAGE ?= ghcr.io/landsandboat/ximeshes:latest
+# Generated server modules (tools/lsb-blanks.py), mounted by the compose file.
+LSB_MODULES ?= $(HOME)/.cache/vana-cutscenes/modules
+COMPOSE = LSB_MODULES="$(LSB_MODULES)" docker compose -f docker/compose.yml
+SQL = $(COMPOSE) exec -T database mariadb -uxiadmin -ppassword xidb
+LEVEL ?= 5
+# The throwaway client profile for the local server (tools/lsb-client.py): CLIENT_DIR holds it, CLIENT_BIN is the
+# client it starts (on macOS the app bundle's, if `make app` in the workspace built one).
+CLIENT_DIR ?= $(HOME)/.cache/vana-cutscenes/client
+CLIENT_REPO ?= $(CURDIR)/../vana-client
+CLIENT_BIN ?= $(firstword $(wildcard $(CLIENT_REPO)/target/release/vana-client.app/Contents/MacOS/vana-client) \
+                $(CLIENT_REPO)/target/release/vana-client)
+CHAR ?= Cutscene
+LSB_CLIENT = $(PYTHON) -I tools/lsb-client.py --dir "$(CLIENT_DIR)" --bin "$(CLIENT_BIN)" --cwd "$(CLIENT_REPO)" \
+             --char "$(CHAR)" --level $(LEVEL) $(if $(CLIENT_CONFIG),--config "$(CLIENT_CONFIG)") $(if $(FRESH),--fresh) \
+             $(foreach k,race face size job nation,$(if $($(k)),--$(k) $($(k))))
+
 .DEFAULT_GOAL := help
-.PHONY: help install uninstall check check-python
+.PHONY: help install uninstall check check-python \
+        lsb-up lsb-down lsb-ps lsb-logs lsb-pull lsb-build lsb-wipe lsb-docker lsb-clone lsb-image lsb-meshes gm lsb-play lsb-client lsb-blanks
 
 help:
 	@echo "make install     check the mod, then link it into $(MODS_DIR) as '$(MOD_NAME)'"
 	@echo "make uninstall   remove that link"
 	@echo "make check       Lua syntax and mod.toml's rules"
+	@echo
+	@echo "A LandSandBoat server on this machine (Docker), for playing cutscenes with GM commands:"
+	@echo "make lsb-up      clone LSB into $(LSB_DIR), build its image, load the meshes"
+	@echo "                 (each only the first time; the build takes a while), then start the server on 127.0.0.1"
+	@echo "make lsb-down    stop the server; accounts and characters are kept"
+	@echo "make gm NAME=... make that character a GM (LEVEL=0 takes it back); log the character in again after"
+	@echo "make lsb-play    start the server and vana-client, logged in as the GM character $(CHAR) (made the first time)"
+	@echo "                 from a throwaway profile in $(CLIENT_DIR): none of it reaches your"
+	@echo "                 own settings. CHAR=Name for another character; FRESH=1 copies your settings into it again"
+	@echo "make lsb-client  only make that profile, account and character"
+	@echo "make lsb-ps      what is running          make lsb-logs [S=map]   follow the logs (of one service)"
+	@echo "make lsb-pull    move the clone to LSB's newest commit, then: make lsb-build, make lsb-up"
+	@echo "make lsb-build   build the image again    make lsb-wipe CONFIRM=1 delete the database and the profile"
 
 check-python:
 	@command -v $(PYTHON) >/dev/null || { echo "$(PYTHON) not found: install Python 3.11 or newer" >&2; exit 1; }
@@ -43,6 +88,7 @@ check: check-python
 	  echo "init.lua: $(LUAC) not found, Lua syntax not checked (Homebrew: brew install lua)"; \
 	fi
 	@$(PYTHON) -I tools/check.py mod.toml
+	@$(PYTHON) -I -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' tools/lsb-client.py tools/lsb-blanks.py && echo "tools/lsb-client.py, lsb-blanks.py: Python syntax ok"
 
 # A link, not a copy: `git pull` here updates the mod, and /lua reload $(MOD_NAME) loads it. An existing link is
 # repointed; anything else under that name is left alone.
@@ -65,3 +111,82 @@ uninstall:
 	else \
 	  echo "$(LINK) is not installed"; \
 	fi
+
+# --- A local LandSandBoat server ---------------------------------------------------------------------------------
+
+lsb-docker:
+	@command -v docker >/dev/null || { echo "docker not found: install Docker Desktop (or another Docker with compose)" >&2; exit 1; }
+	@docker info >/dev/null 2>&1 || { echo "Docker is not running: start it, then run this again" >&2; exit 1; }
+
+# One commit deep: the build and dbtool need a git repo, not its history.
+lsb-clone:
+	@if [ -d "$(LSB_DIR)/.git" ]; then :; else \
+	  mkdir -p "$(dir $(LSB_DIR))" && git clone --depth 1 "$(LSB_REPO)" "$(LSB_DIR)"; \
+	fi
+
+lsb-pull: lsb-clone
+	@if [ -n "$$(git -C "$(LSB_DIR)" status --porcelain)" ]; then \
+	  echo "$(LSB_DIR) has changes of its own; left alone" >&2; exit 1; \
+	fi
+	git -C "$(LSB_DIR)" pull --depth 1 --ff-only
+	@echo "Now: make lsb-build, then make lsb-up (the database is brought up to the new image as it starts)."
+
+# REPO_URL and COMMIT_SHA give the image the git stub dbtool asks for.
+lsb-build: lsb-docker lsb-clone
+	docker build -f "$(LSB_DIR)/docker/ubuntu.Dockerfile" --tag $(LSB_IMAGE) \
+	  --build-arg REPO_URL="$(LSB_REPO)" --build-arg COMMIT_SHA="$$(git -C "$(LSB_DIR)" rev-parse HEAD)" "$(LSB_DIR)"
+
+lsb-image: lsb-docker lsb-clone
+	@docker image inspect $(LSB_IMAGE) >/dev/null 2>&1 || $(MAKE) lsb-build
+
+# The map server does not start without both mesh folders. LSB publishes them as an image (amd64 only; it just
+# copies files) that fills the two volumes.
+lsb-meshes: lsb-docker
+	@docker volume create vana-lsb_navmeshes >/dev/null && docker volume create vana-lsb_ximeshes >/dev/null
+	@if docker run --rm -v vana-lsb_navmeshes:/n -v vana-lsb_ximeshes:/x --entrypoint sh $(LSB_IMAGE) \
+	     -c 'test -n "$$(ls /n)" && test -n "$$(ls /x)"'; then :; else \
+	  echo "loading the meshes from $(MESH_IMAGE)" && \
+	  docker run --rm --platform linux/amd64 -v vana-lsb_navmeshes:/navmeshes -v vana-lsb_ximeshes:/ximeshes $(MESH_IMAGE); \
+	fi
+
+# Blank NPCs for the entities the retail files name and LSB's data lacks, as a module the server loads when it
+# starts; made again each time, from the game folder of the client's config (GAME=<.../FINAL FANTASY XI> for another).
+lsb-blanks: check-python lsb-clone
+	@$(PYTHON) -I tools/lsb-blanks.py --lsb "$(LSB_DIR)" --out "$(LSB_MODULES)" \
+	  $(if $(GAME),--game "$(GAME)") $(if $(CLIENT_CONFIG),--config "$(CLIENT_CONFIG)")
+
+lsb-up: lsb-image lsb-meshes lsb-blanks
+	$(COMPOSE) up --detach --wait
+	@echo
+	@echo "The server is up on 127.0.0.1. make lsb-play starts the client logged in to it; make lsb-down stops it."
+
+lsb-down: lsb-docker
+	$(COMPOSE) down
+
+lsb-ps: lsb-docker
+	@$(COMPOSE) ps --all
+
+lsb-logs: lsb-docker
+	$(COMPOSE) logs --follow --tail 100 $(S)
+
+lsb-wipe: lsb-docker
+	@[ "$(CONFIRM)" = 1 ] || { echo "This deletes the local server's accounts, characters and certificate, and the client profile in $(CLIENT_DIR). To do it: make lsb-wipe CONFIRM=1" >&2; exit 1; }
+	$(COMPOSE) down --volumes
+	rm -rf "$(CLIENT_DIR)"
+
+# The server reads a character's GM level when the character logs in.
+gm: lsb-docker
+	@case "$(NAME)" in ""|*[!A-Za-z]*) echo "usage: make gm NAME=<character name> [LEVEL=0..5]" >&2; exit 1;; esac
+	@case "$(LEVEL)" in [0-5]) ;; *) echo "LEVEL is 0 (no GM) to 5" >&2; exit 1;; esac
+	@n=$$($(SQL) -N -e "UPDATE chars SET gmlevel = $(LEVEL) WHERE charname = '$(NAME)'; SELECT ROW_COUNT();") || exit 1; \
+	 found=$$($(SQL) -N -e "SELECT COUNT(*) FROM chars WHERE charname = '$(NAME)';"); \
+	 if [ "$$found" = 1 ]; then echo "$(NAME): GM level $(LEVEL) (changed: $$n). Log the character out and in again."; \
+	 else echo "no character named $(NAME) on the local server; it has: $$($(SQL) -N -e 'SELECT charname FROM chars;' | tr '\n' ' ')" >&2; exit 1; fi
+
+# The account, the character and the profile folder are made if missing; the character is made a GM every time.
+lsb-client: check-python lsb-up
+	@$(LSB_CLIENT) setup
+
+# Blocks until the game closes. The client is not built here: build it in the workspace (make build, or make app).
+lsb-play: check-python lsb-up
+	@$(LSB_CLIENT) play
