@@ -66,35 +66,118 @@ local function clip(text, n)
   return text:sub(1, n - 3) .. "..."
 end
 
--- One playable thing: a scene with one of its variants' parameters.
-local function playable(scene, variant, source)
-  local p = { zone = scene.zone, event = scene.event, params = variant.params, text_table = variant.text_table,
-    pos = scene.pos }
-  local what = scene.label ~= "" and scene.label or "(no label)"
-  local tail = ""
-  if #variant.params > 0 then tail = tail .. " [" .. table.concat(variant.params, ", ") .. "]" end
-  if variant.args then tail = tail .. " (" .. clip(variant.args, 40) .. ")" end
-  if variant.label then tail = tail .. " - " .. clip(variant.label, 50) end
-  if source and source ~= "" then tail = tail .. " <" .. source .. ">" end
-  p.text = ("%d  %s%s"):format(scene.event, what, tail)
-  p.name = ("%s %d: %s"):format(zone_name(scene.zone), scene.event, what)
+-- The list's columns on each page: a table whose shape follows what the page lists. A row's cells are in the
+-- page's column order; `width` 0 shares out what the fixed columns leave.
+local function col(title, width, right)
+  return { title = title, width = width or 0, align = right and "right" or nil }
+end
+local VIEWS = {
+  lines = { col("Storyline"), col("Missions", 70, true) },
+  line = { col("Mission or quest"), col("Scenes", 70, true) },
+  entry = { col("Zone", 150), col("Event", 55, true), col("Scene"), col("Starts with", 140) },
+  zones = { col("Zone"), col("Id", 45, true), col("Scenes", 65, true) },
+  zone = { col("Event", 55, true), col("Scene"), col("Starts with", 120), col("From", 170) },
+  search = { col("Where", 170), col("Event", 55, true), col("What") },
+  askzone = { col("Zone"), col("Id", 45, true) },
+  askoption = { col("Option"), col("Parameters", 110) },
+}
+
+-- A row of the list: what it is, its cells, and `text`, the cells as one line (what typing narrows by).
+local function row_of(kind, cells, more)
+  local r = more or {}
+  r.kind, r.cells, r.text = kind, cells, table.concat(cells, "  ")
+  return r
+end
+
+local function back_row() return row_of("back", { "< Back" }) end
+
+-- One playable thing: a scene with one of its variants' parameters, in `zone` when the scene plays in several
+-- (scene.zones) and one was chosen.
+local function playable(scene, variant, zone)
+  local p = { zone = zone or scene.zone, event = scene.event, params = variant.params,
+    text_table = variant.text_table, pos = scene.pos }
+  p.name = ("%s %d: %s"):format(zone_name(p.zone), scene.event, scene.label ~= "" and scene.label or "(no label)")
   return p
 end
 
--- A scene's rows: one for each variant.
-local function scene_rows(rows, scene, with_zone, source)
-  for _, v in ipairs(scene.variants) do
-    local p = playable(scene, v, source)
-    rows[#rows + 1] = { kind = "scene", play = p,
-      text = clip(with_zone and (zone_name(scene.zone) .. "  " .. p.text) or p.text, 120) }
+-- What a variant starts the event with, for its own column: the parameters, the call's own text where a
+-- parameter is not a number, and the variant's note.
+local function starts_with(variant)
+  local parts = {}
+  if #variant.params > 0 then parts[#parts + 1] = "[" .. table.concat(variant.params, ", ") .. "]" end
+  if variant.args then parts[#parts + 1] = "(" .. clip(variant.args, 30) .. ")" end
+  if variant.label then parts[#parts + 1] = clip(variant.label, 40) end
+  return table.concat(parts, " ")
+end
+
+-- A scene with something to choose before it plays: the zone, when it plays in several, or which of its options
+-- (scene.ask: its variants are choices, not just the ways the scripts happen to start it).
+local function asks(scene)
+  return scene.zones ~= nil or (scene.ask and #scene.variants > 1)
+end
+
+-- A scene's rows on the page `view` ("entry", "zone" or "search"): one for each variant; or, for a scene with
+-- something to choose, one row that opens the questions (ask_rows).
+local function scene_rows(rows, scene, view, source)
+  local label = scene.label ~= "" and scene.label or "(no label)"
+  local what = clip(label, view == "search" and 70 or 46) -- what its column holds; the whole of it is the row's tip
+  local where = scene.zones and ("%d zones"):format(#scene.zones) or zone_name(scene.zone)
+  local event = ("%d"):format(scene.event)
+  local function cells(starts)
+    if view == "entry" then return { where, event, what, clip(starts, 24) } end
+    if view == "zone" then return { event, what, clip(starts, 20), clip(source or "", 30) } end
+    local tail = (starts ~= "" and ("  " .. starts) or "") .. (source and source ~= "" and ("  <" .. source .. ">") or "")
+    return { where, event, what .. tail }
   end
+  local function tip(starts)
+    local under = {}
+    if starts ~= "" then under[#under + 1] = "Starts with: " .. starts end
+    if source and source ~= "" then under[#under + 1] = "From: " .. source end
+    return { ("%s %s: %s"):format(where, event, label), table.concat(under, "\n") }
+  end
+  if asks(scene) then
+    rows[#rows + 1] = row_of("ask", cells("choose >"), { scene = scene, hover = tip("") })
+    return
+  end
+  for _, v in ipairs(scene.variants) do
+    local starts = starts_with(v)
+    rows[#rows + 1] = row_of("scene", cells(starts), { play = playable(scene, v), hover = tip(starts) })
+  end
+end
+
+-- The questions of a scene that asks, a page at a time: which zone, then which option. `ask` is the page's
+-- place in the path, { ask = scene, zone = chosen or nil }.
+local function ask_rows(ask)
+  local scene, rows = ask.ask, { back_row() }
+  local what = ("%d %s"):format(scene.event, clip(scene.label, 40))
+  if scene.zones and not ask.zone then
+    for _, zone in ipairs(scene.zones) do
+      rows[#rows + 1] = row_of("askzone", { zone_name(zone), ("%d"):format(zone) }, { ask = ask, zone = zone })
+    end
+    return rows, what .. ": play it in which zone?", "askzone"
+  end
+  local zone = ask.zone or scene.zone
+  for _, v in ipairs(scene.variants) do
+    local params = #v.params > 0 and ("[" .. table.concat(v.params, ", ") .. "]") or ""
+    rows[#rows + 1] = row_of("scene", { clip(v.label or "as it is", 90), params }, { play = playable(scene, v, zone) })
+  end
+  return rows, ("%s in %s: which option?"):format(what, zone_name(zone)), "askoption"
+end
+
+-- The zone "play all" plays a scene in: the one we are in when the scene plays there, else its first.
+local function home_zone(scene)
+  local here = game.zone()
+  for _, zone in ipairs(scene.zones or {}) do
+    if zone == here then return zone end
+  end
+  return scene.zone
 end
 
 -- The first variant of every scene, in order: what "play all" queues.
 local function queue_of(entries)
   local q = {}
   for _, e in ipairs(entries) do
-    for _, s in ipairs(e.scenes) do q[#q + 1] = playable(s, s.variants[1]) end
+    for _, s in ipairs(e.scenes) do q[#q + 1] = playable(s, s.variants[1], home_zone(s)) end
   end
   return q
 end
@@ -112,27 +195,27 @@ end
 local function search_index()
   if index then return index end
   index = {}
-  local function add(text, row)
-    row.hay = text:lower()
+  local function add(row, text)
+    row.hay = (text or row.text):lower()
     index[#index + 1] = row
   end
   for _, z in ipairs(sorted_zones()) do
-    add(z.name, { kind = "zone", zone = z.id, text = ("Zone: %s (%d scenes)"):format(z.name, #cat.by_zone[z.id]) })
+    add(row_of("zone", { "Zone", "", ("%s (%d scenes)"):format(z.name, #cat.by_zone[z.id]) }, { zone = z.id }), z.name)
   end
   for _, line in ipairs(cat.storylines) do
     for _, e in ipairs(line.entries) do
-      add(e.name, { kind = "entry", line = line, entry = e, text = line.name .. ": " .. e.name })
+      add(row_of("entry", { clip(line.name, 34), "", e.name }, { line = line, entry = e }), e.name)
       local rows = {}
-      for _, s in ipairs(e.scenes) do scene_rows(rows, s, true, e.name) end
-      for _, r in ipairs(rows) do add(r.text, r) end
+      for _, s in ipairs(e.scenes) do scene_rows(rows, s, "search", e.name) end
+      for _, r in ipairs(rows) do add(r) end
     end
   end
   for _, z in ipairs(sorted_zones()) do
     local rows = {}
     for _, s in ipairs(cat.by_zone[z.id]) do
-      if s.source == "" then scene_rows(rows, s, true) end -- a storyline's scenes are in the index already
+      if s.source == "" then scene_rows(rows, s, "search") end -- a storyline's scenes are in the index already
     end
-    for _, r in ipairs(rows) do add(r.text, r) end
+    for _, r in ipairs(rows) do add(r) end
   end
   return index
 end
@@ -405,45 +488,52 @@ local function narrowed(rows, find)
   return out
 end
 
+-- The page a tab shows: its rows, the line over them, and which of VIEWS its columns are.
 local function rows_for(tab)
-  local n, rows, crumb = nav[tab], {}, TABS[tab]
+  local n, rows, crumb, view = nav[tab], {}, TABS[tab], "lines"
   if not catalogue() then
-    return {}, "No list of scenes: run `make catalogue` in the mod's folder, then /lua reload mod-dev-utils."
+    return {}, "No list of scenes: run `make catalogue` in the mod's folder, then /lua reload mod-dev-utils.", "lines"
   end
+  local top = n.path[#n.path]
+  if type(top) == "table" and top.ask then return ask_rows(top) end
   if tab == 1 then
     local line, entry = n.path[1], n.path[2]
     if entry then
-      crumb = line.name .. " > " .. entry.name
-      rows[1] = { kind = "back", text = "< Back" }
+      crumb, view = line.name .. " > " .. entry.name, "entry"
+      rows[1] = back_row()
       local q = queue_of({ entry })
-      if #q > 1 then rows[2] = { kind = "all", scenes = q, title = entry.name, text = ("> Play all %d in order"):format(#q) } end
-      for _, s in ipairs(entry.scenes) do scene_rows(rows, s, true) end
+      if #q > 1 then
+        rows[2] = row_of("all", { ("> Play all %d in order"):format(#q) }, { entries = { entry }, title = entry.name })
+      end
+      for _, s in ipairs(entry.scenes) do scene_rows(rows, s, "entry") end
     elseif line then
-      crumb = line.name
-      rows[1] = { kind = "back", text = "< Back" }
+      crumb, view = line.name, "line"
+      rows[1] = back_row()
       local q = queue_of(line.entries)
-      rows[2] = { kind = "all", scenes = q, title = line.name, text = ("> Play the whole line: %d scenes in order"):format(#q) }
+      rows[2] = row_of("all", { "> Play the whole line in order", ("%d"):format(#q) },
+        { entries = line.entries, title = line.name })
       for _, e in ipairs(line.entries) do
-        rows[#rows + 1] = { kind = "entry", line = line, entry = e, text = ("%s (%d)"):format(e.name, #e.scenes) }
+        rows[#rows + 1] = row_of("entry", { e.name, ("%d"):format(#e.scenes) }, { line = line, entry = e })
       end
     else
       for _, l in ipairs(cat.storylines) do
-        rows[#rows + 1] = { kind = "line", line = l, text = ("%s (%d)"):format(l.name, #l.entries) }
+        rows[#rows + 1] = row_of("line", { l.name, ("%d"):format(#l.entries) }, { line = l })
       end
     end
   elseif tab == 2 then
     local zone = n.path[1]
     if zone then
-      crumb = ("%s (zone %d)"):format(zone_name(zone), zone)
-      rows[1] = { kind = "back", text = "< Back" }
-      for _, s in ipairs(cat.by_zone[zone] or {}) do scene_rows(rows, s, false, s.source) end
+      crumb, view = ("%s (zone %d)"):format(zone_name(zone), zone), "zone"
+      rows[1] = back_row()
+      for _, s in ipairs(cat.by_zone[zone] or {}) do scene_rows(rows, s, "zone", s.source) end
     else
+      view = "zones"
       for _, z in ipairs(sorted_zones()) do
-        rows[#rows + 1] = { kind = "zone", zone = z.id, text = ("%s (%d)"):format(z.name, #cat.by_zone[z.id]) }
+        rows[#rows + 1] = row_of("zone", { z.name, ("%d"):format(z.id), ("%d"):format(#cat.by_zone[z.id]) }, { zone = z.id })
       end
     end
   else
-    if #n.find < 2 then return {}, "Search: type two letters or more" end
+    if #n.find < 2 then return {}, "Search: type two letters or more", "search" end
     local needle = n.find:lower()
     for _, r in ipairs(search_index()) do
       if r.hay:find(needle, 1, true) then
@@ -451,9 +541,9 @@ local function rows_for(tab)
         if #rows == FOUND_MAX then break end
       end
     end
-    return rows, ("Search: %s%d found"):format(#rows == FOUND_MAX and "the first " or "", #rows)
+    return rows, ("Search: %s%d found"):format(#rows == FOUND_MAX and "the first " or "", #rows), "search"
   end
-  return narrowed(rows, n.find), crumb
+  return narrowed(rows, n.find), crumb, view
 end
 
 local function refresh()
@@ -463,12 +553,12 @@ local function refresh()
     return
   end
   local n = nav[tab]
-  local rows, crumb = rows_for(tab)
+  local rows, crumb, view = rows_for(tab)
   shown[tab] = rows
-  local texts = {}
-  for i, r in ipairs(rows) do texts[i] = r.text end
+  local cells = {}
+  for i, r in ipairs(rows) do cells[i] = r.hover and { cells = r.cells, hover = r.hover } or r.cells end
   local at = math.max(1, math.min(n.at[#n.path + 1] or 1, #rows))
-  ui.update(WIN, LISTS[tab], { rows = texts, at = at })
+  ui.update(WIN, LISTS[tab], { columns = VIEWS[view], rows = cells, at = at }) -- each page has its own columns
   ui.update(WIN, "crumb", { text = crumb })
   ui.update(WIN, "find", { text = n.find })
 end
@@ -478,14 +568,14 @@ local function build()
   local last = storage.account.cs_last
   ui.window(WIN, {
     title = "Cutscenes",
-    width = 560,
+    width = 640,
     help = "Enter on a row opens it or plays it. Typing narrows the list. //cs skip ends a scene, //cs stop a queue.",
     elements = {
       { type = "tabs", id = "tabs", items = TABS, at = nav.tab },
       { type = "text", id = "crumb", text = "", dim = true },
-      { type = "list", id = "l1", page = 1, rows = {}, height = ROWS },
-      { type = "list", id = "l2", page = 2, rows = {}, height = ROWS },
-      { type = "list", id = "l3", page = 3, rows = {}, height = ROWS },
+      { type = "list", id = "l1", page = 1, rows = {}, columns = VIEWS.lines, height = ROWS },
+      { type = "list", id = "l2", page = 2, rows = {}, columns = VIEWS.zones, height = ROWS },
+      { type = "list", id = "l3", page = 3, rows = {}, columns = VIEWS.search, height = ROWS },
       { type = "input", id = "mzone", page = 4, label = "Zone id", text = tostring(last and last.zone or game.zone() or ""),
         max = 5 },
       { type = "input", id = "mevent", page = 4, label = "Event id", text = tostring(last and last.event or ""), max = 6 },
@@ -551,9 +641,23 @@ local function activate(tab, row)
   if row.kind == "scene" then
     play({ row.play })
   elseif row.kind == "all" then
-    play(row.scenes, row.title)
+    play(queue_of(row.entries), row.title) -- made now: a scene of several zones plays in the one we are in
+  elseif row.kind == "askzone" then -- the zone is chosen: play, or go on to the options
+    local scene = row.ask.ask
+    if scene.ask and #scene.variants > 1 then
+      row.ask.zone = row.zone
+      n.at[depth], n.find = 1, ""
+      refresh()
+    else
+      play({ playable(scene, scene.variants[1], row.zone) })
+    end
   elseif row.kind == "back" then
-    n.path[#n.path], n.at[depth], n.find = nil, nil, ""
+    local top = n.path[#n.path]
+    if type(top) == "table" and top.ask and top.zone and top.ask.zones then
+      top.zone, n.at[depth], n.find = nil, 1, "" -- from the options back to the zones
+    else
+      n.path[#n.path], n.at[depth], n.find = nil, nil, ""
+    end
     refresh()
   else
     local target = tab
@@ -565,7 +669,7 @@ local function activate(tab, row)
       if row.kind == "entry" then n.path[1], n.at[2] = row.line, 1 end
       ui.update(WIN, "tabs", { at = target })
     end
-    n.path[#n.path + 1] = row.zone or row.entry or row.line
+    n.path[#n.path + 1] = row.kind == "ask" and { ask = row.scene } or row.zone or row.entry or row.line
     n.at[#n.path + 1], n.find = 1, ""
     refresh()
   end

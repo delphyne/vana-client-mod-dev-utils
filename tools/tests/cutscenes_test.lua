@@ -68,6 +68,14 @@ ui = {
     local e = assert(windows[id], "no window").els[el]
     assert(e, "no element " .. el)
     for k, v in pairs(fields) do e[k] = v end
+    if fields.rows then -- a row's cells as the client shows them without columns: together, two spaces apart
+      e.rows = {}
+      e.hovers = {}
+      for i, r in ipairs(fields.rows) do
+        e.rows[i] = type(r) == "table" and table.concat(r.cells or r, "  ") or r
+        e.hovers[i] = type(r) == "table" and r.hover or nil
+      end
+    end
   end,
   get = function(id, el) return windows[id].els[el] end,
   open = function(id) assert(windows[id], "no window").open = true end,
@@ -137,6 +145,11 @@ local small = {
       { zone = 261, event = 3, label = "on zone-in", variants = { { params = {} } } } } },
     { name = "1-7 Meeting of the Minds", file = "y", scenes = {
       { zone = 257, event = 1500, label = "Ploh Trishbahk, onTrigger", pos = { 100.58, -40.15, -63.83, 128 }, variants = { { params = {}, text_table = 0, args = "a, b" } } } } },
+  } }, { id = "rov", name = "Rhapsodies of Vana'diel", kind = "mission", entries = {
+    { name = "3-4 The Crucible", file = "extra-scenes.json", scenes = {
+      { zone = 245, zones = { 245, 257 }, event = 30044, label = "Iroha (optional)", ask = true,
+        variants = { { params = { 0 }, label = "answer 0" }, { params = { 1 }, label = "answer 1" } } },
+      { zone = 261, event = 34, label = "Iroha and Balamor", variants = { { params = {} } } } } },
   } } },
   zones = { [245] = "Lower Jeuno", [257] = "Eastern Adoulin", [261] = "Ceizak Battlegrounds" },
   by_zone = {
@@ -173,6 +186,7 @@ check(windows.cs.open, "//cs opens the window")
 check(#el("l1").rows >= 1 and el("l1").rows[row("l1", "Seekers of Adoulin")], "the lines are listed")
 event({ kind = "select", id = "l1", index = row("l1", "Seekers of Adoulin") })
 check(el("crumb").text == "Seekers of Adoulin", "the crumb names the line")
+check(el("l1").columns[1].title == "Mission or quest" and el("l1").columns[2].align == "right", "a line's page: missions and their scene counts")
 check(el("l1").rows[1] == "< Back" and el("l1").rows[2]:find("Play the whole line", 1, true), "back and play all")
 event({ kind = "edit", id = "find", text = "meeting of" })
 check(#el("l1").rows == 3 and el("l1").rows[3]:find("1-7 Meeting of the Minds", 1, true), "typing narrows the list")
@@ -181,6 +195,11 @@ check(el("find").text == "", "opening a row clears the typed text")
 check(el("crumb").text == "Seekers of Adoulin > 1-7 Meeting of the Minds", "the crumb names the mission")
 local at = row("l1", "1500  Ploh Trishbahk, onTrigger")
 check(el("l1").rows[at]:find("Eastern Adoulin", 1, true), "a mission's scene names its zone")
+local titles = {}
+for i, c in ipairs(el("l1").columns) do titles[i] = c.title end
+check(which ~= "small" or el("l1").hovers[at][1] == "Eastern Adoulin 1500: Ploh Trishbahk, onTrigger" and el("l1").hovers[at][2] == "Starts with: (a, b)",
+  "a scene's tip is the whole of it: " .. tostring(el("l1").hovers[at][2]))
+check(table.concat(titles, ", ") == "Zone, Event, Scene, Starts with", "a mission's page is a table of scenes: " .. table.concat(titles, ", "))
 
 -- Play it: !zone, the wait, !cs, the window back with the row kept.
 event({ kind = "select", id = "l1", index = at })
@@ -232,12 +251,15 @@ check(el("crumb").text == "Storylines", "back to the lines")
 event({ kind = "set", id = "tabs", index = 2 })
 event({ kind = "select", id = "l2", index = row("l2", "Eastern Adoulin") })
 check(el("crumb").text == "Eastern Adoulin (zone 257)" and #el("l2").rows > 1, "a zone's scenes")
+check(el("l2").columns[4].title == "From" and el("l2").rows[row("l2", "1500  Ploh Trishbahk")]:find("Seekers of Adoulin: 1-7", 1, true),
+  "a zone's page says where each scene is from")
 
 -- Search, and a result that is a mission opens on the Storylines page.
 event({ kind = "set", id = "tabs", index = 3 })
 check(el("crumb").text:find("two letters", 1, true), "search asks for text")
 event({ kind = "edit", id = "find", text = "onward to adoulin" })
-local hit = row("l3", "Seekers of Adoulin: 1-3 Onward to Adoulin")
+local hit = row("l3", "Seekers of Adoulin    1-3 Onward to Adoulin") -- where, no event, what
+check(el("l3").columns[1].title == "Where" and #el("l3").columns == 3, "the search page has its own columns")
 event({ kind = "select", id = "l3", index = hit })
 check(el("tabs").at == 1 and el("crumb").text == "Seekers of Adoulin > 1-3 Onward to Adoulin", "a found mission opens")
 
@@ -320,5 +342,53 @@ world.permit = false
 cs("play", "261", "34")
 check(said[#said]:find("/lua grant mod-dev-utils actions", 1, true), "the missing permission is named")
 advance(3)
+
+-- A scene that plays in several zones: a row for each zone, and "play all" takes the zone we are in.
+if which == "small" then
+  world.permit, world.zone, world.event, world.pending = true, 257, nil, nil
+  world.cs_works, world.zone_in = true, nil
+  advance(3)
+  if not windows.cs.open then cs() end
+  event({ kind = "set", id = "tabs", index = 1 })
+  local function open_row(pattern)
+    event({ kind = "select", id = "l1", index = row("l1", pattern) })
+  end
+  for _ = 1, 3 do
+    if el("l1").rows[1] == "< Back" then event({ kind = "select", id = "l1", index = 1 }) end
+  end
+  open_row("Rhapsodies of Vana'diel")
+  open_row("3-4 The Crucible")
+  local a, c = row("l1", "2 zones  30044  Iroha (optional)  choose >"), row("l1", "Ceizak Battlegrounds  34")
+  check(a < c and #el("l1").rows == 4 and #el("l1").rows[a] < 60, "one short row for it, before the scene that follows: " .. table.concat(el("l1").rows, " | "))
+  sent = {}
+  event({ kind = "select", id = "l1", index = a })
+  check(#sent == 0 and el("crumb").text == "30044 Iroha (optional): play it in which zone?", "it asks the zone: " .. el("crumb").text)
+  check(table.concat(el("l1").rows, " | ") == "< Back | Lower Jeuno  245 | Eastern Adoulin  257", "the zones it plays in")
+  check(el("l1").columns[1].title == "Zone" and #el("l1").columns == 2, "the zone question has its own columns")
+  open_row("Lower Jeuno")
+  check(#sent == 0 and el("crumb").text == "30044 Iroha (optional) in Lower Jeuno: which option?", "then the option: " .. el("crumb").text)
+  check(table.concat(el("l1").rows, " | ") == "< Back | answer 0  [0] | answer 1  [1]", "the options: " .. table.concat(el("l1").rows, " | "))
+  check(el("l1").columns[1].title == "Option" and el("l1").columns[2].title == "Parameters", "and so has the option question")
+  event({ kind = "select", id = "l1", index = 1 })
+  check(el("crumb").text:find("which zone", 1, true), "back from the options is the zones again")
+  open_row("Lower Jeuno")
+  open_row("answer 1")
+  advance(4)
+  check(sent[1] == "/say !zone 245", "it goes to the zone chosen: " .. tostring(sent[1]))
+  advance(6)
+  check(sent[2] == "/say !cs 30044 1 0 0 0 0 0 0 0", "and starts it with the option chosen: " .. tostring(sent[2]))
+  advance(20)
+  check(windows.cs.open and el("crumb").text:find("which option", 1, true), "the window comes back where it was")
+  event({ kind = "select", id = "l1", index = 1 })
+  event({ kind = "select", id = "l1", index = 1 })
+  check(el("crumb").text == "Rhapsodies of Vana'diel > 3-4 The Crucible", "two backs return to the mission: " .. el("crumb").text)
+  world.zone, world.event, world.pending = 257, nil, nil
+  advance(3)
+  sent = {}
+  event({ kind = "select", id = "l1", index = row("l1", "Play all") })
+  advance(6)
+  check(sent[1] and sent[1]:find("^/say !cs 30044 0"), "play all starts it in the zone we are in, with no !zone: " .. tostring(sent[1]))
+  advance(30)
+end
 
 print(("cutscenes.lua: %s catalogue, ok"):format(which))
