@@ -66,6 +66,40 @@
   catalogue writes such a scene once in its entry (`zones={...}`, `ask=true`, a variant for each option) and in
   each of those zones' lists. The browser shows it as one short row ending `>` that opens a question page: which
   zone, then which option (`asks`, `ask_rows`; the page is `{ ask = scene, zone = chosen }` on the tab's path).
+  **`either`** stands in a scene's place for ways through a part of the story of which a player sees one (the
+  user, 2026-12-02: "RoV 1-2 is either selbina or mhaura, not both"; the scripts listed both as if both played).
+  Each way has a label and its scenes; one the scripts already list is named by zone and event and `merge_extra`
+  moves the scripted scene into its way, the group standing where the first stood. The catalogue writes
+  `either={{label=,scenes={...}},...}` on one scene (`plain_scenes` flattens it for the zone lists and counts).
+  The browser shows one row ("2 ways ... choose >"), asks which way (`askway`), plays a way's only scene or lists
+  its scenes. In a queue ("play all") an either is a question put when the queue gets there (`ui.prompt`, a button
+  for each way; Escape stops the queue): the user, 2026-12-02, "instead of just picking the first, ask which to
+  play". Eithers of one decision carry the same `choice` name with their ways in the same order, and a queue asks
+  once and keeps to the answer (1-2, 1-3 and 1-4: `rov-selbina-or-mhaura`). A scene's zone and its option are asked in a queue too
+  (`ask`: up to three choices as `ui.prompt` buttons, more as a `ui.menu` list at the pointer); the zone once for
+  all the scenes of the same zones, so a storyline's city scenes share one answer. Closing a question ends the
+  queue there. Spoken reads every way's scenes: a pack needs both.
+  **`rehome: true`** on a scene takes it out of the mission or quest the scripts list it under and lists it in
+  the file's entry instead, with the NPC's place the scripts know (`unhome` in `merge_extra`; an entry left with
+  nothing is dropped). A storyline in the file need not be a LandSandBoat folder: `quests/voidwatch` is ours
+  (LandSandBoat scripts no Voidwatch). Spoken's reader does the same (`extra_scenes.rehomed`, and a source of
+  our own has no scripts). First use: Norg 263, which LandSandBoat gives Gilgamesh during Rhapsodies 1-7 ("might
+  not be accessible") and which is two lines repeated from the Voidwatch scene 262 before it.
+  **Options come from the events' own code** (the user, 2026-12-02: "in all cases, if there is an option that
+  impacts the storyline in a queue, ask which to exercise"; in the browser the scene's page asks). A scene the
+  scripts start with a value they work out (`args`: `{[7] = isLionGhost }`) is asked about: `make catalogue`
+  writes those scenes to `data/computed-scenes.txt`, runs `vana-client-spoken/tools/event_options.py` over them
+  (it reads the game's event files: which start parameters the script tests, and the lines each side leads to)
+  into `data/event-options.json`, and builds again with `--options`. `apply_options` keeps only the parameters
+  the script works out (`worked_out` parses the call's text), gives the scene `asks` (one question a parameter:
+  `{index, name, values}`, the name being the script's own expression) and `base` (the numbers the script
+  fixes), and makes its variants every combination. All three data files are git-ignored. Without the Spoken
+  repo beside this one there are no such options. 2026-12-02: 543 computed scenes, 127 that ask. A parameter
+  the event tests but the script never varies is not asked about (Lion's telepoint scenes test a seventh
+  parameter LandSandBoat never sets). In the browser the options are rows to select; in a queue each `asks`
+  question is put once and **kept by its name**, so "isLionGhost?" is asked once for all the scenes started
+  with it (the user: "link the other redundant options, too -- like is lion a ghost?"). The same name in two
+  scripts is taken to mean the same thing, which holds within a storyline and is not checked.
   A new entry goes where its number says in a storyline that numbers its entries (`story_order`), else after the
   scripted ones. **A script that gives an event its zones in a loop is not read** (the scan needs the zone as a
   literal table key): Rhapsodies 1-1 is scripted that way (30035 on zone-in, ten zones), so it is in the file by

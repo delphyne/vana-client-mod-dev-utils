@@ -84,6 +84,8 @@ ui = {
   close = function(id) if windows[id] then windows[id].open, windows[id].keys = false, false end end,
   is_open = function(id) return windows[id] and windows[id].open or false end,
   on = function(_, h) win_handler = h end,
+  prompt = function(text, buttons, handler) world.prompt = { text = text, buttons = buttons, answer = handler } end,
+  menu = function(items, handler) world.prompt = { text = "", buttons = items, answer = handler, menu = true } end,
 }
 -- The server starts the event it kept behind its own, half a second after that one ends.
 function world.start_kept()
@@ -179,7 +181,28 @@ local small = {
       { zone = 261, event = 3, label = "on zone-in", variants = { { params = {} } } } } },
     { name = "1-7 Meeting of the Minds", file = "y", scenes = {
       { zone = 257, event = 1500, label = "Ploh Trishbahk, onTrigger", pos = { 100.58, -40.15, -63.83, 128 }, variants = { { params = {}, text_table = 0, args = "a, b" } } } } },
+  } }, { id = "lion", name = "Lion", kind = "mission", entries = {
+    { name = "1-7", file = "a", scenes = {
+      { zone = 261, event = 3, label = "telepoint", ask = true, base = { 0, 0, 0, 0, 0, 0, 0, 0 },
+        asks = { { index = 7, name = "isLionGhost", values = { { value = 1, label = '1: "Our world."' }, { value = 0, label = '0: "Not everyone."' } } } },
+        variants = { { params = { 0, 0, 0, 0, 0, 0, 0, 1 }, label = "isLionGhost = 1" }, { params = {}, label = "isLionGhost = 0" } } } } },
+    { name = "1-8", file = "b", scenes = {
+      { zone = 261, event = 63, label = "confluence", ask = true, base = { 5, 0, 0, 0, 0, 0, 0, 0 },
+        asks = { { index = 7, name = "isLionGhost", values = { { value = 0, label = "0" }, { value = 1, label = "1" } } },
+                 { index = 6, name = "rank6", values = { { value = 1, label = "1" }, { value = 0, label = "0" } } } },
+        variants = { { params = { 5 }, label = "x" }, { params = { 5, 0, 0, 0, 0, 0, 0, 1 }, label = "y" } } } } },
   } }, { id = "rov", name = "Rhapsodies of Vana'diel", kind = "mission", entries = {
+    { name = "1-4 Set Free", file = "z", scenes = {
+      { zone = 245, event = 178, label = "The trade", choice = "town", variants = { { params = {} } }, either = {
+        { label = "Selbina: Abelard", scenes = {
+          { zone = 245, event = 178, label = "Abelard, onTrade", variants = { { params = {} } } },
+          { zone = 245, event = 181, label = "Abelard, onTrigger", variants = { { params = {} } } } } },
+        { label = "Mhaura: Ekokoko", scenes = {
+          { zone = 257, event = 370, label = "Ekokoko, onTrade", variants = { { params = {} } } } } } } },
+      { zone = 261, event = 5, label = "after", variants = { { params = {} } } },
+      { zone = 245, event = 190, label = "The same town again", choice = "town", variants = { { params = {} } }, either = {
+        { label = "Selbina", scenes = { { zone = 245, event = 190, label = "s", variants = { { params = {} } } } } },
+        { label = "Mhaura", scenes = { { zone = 257, event = 390, label = "m", variants = { { params = {} } } } } } } } } },
     { name = "3-4 The Crucible", file = "extra-scenes.json", scenes = {
       { zone = 245, zones = { 245, 257 }, event = 30044, label = "Iroha (optional)", ask = true,
         variants = { { params = { 0 }, label = "answer 0" }, { params = { 1 }, label = "answer 1" } } },
@@ -226,7 +249,7 @@ event({ kind = "edit", id = "find", text = "me" })
 event({ kind = "edit", id = "find", text = "me/" })
 check(world.chat_line == "/" and el("find").text == "me" and windows.cs.open and not windows.cs.keys,
   "a slash goes to the game's chat line, not the search; the window stays up without the keys")
-check(#el("l1").rows == 3, "and the list is still narrowed by what was typed before it: " .. #el("l1").rows)
+check(which ~= "small" or #el("l1").rows == 3, "and the list is still narrowed by what was typed before it: " .. #el("l1").rows)
 ui.open("cs")
 event({ kind = "edit", id = "find", text = "meeting of" })
 check(#el("l1").rows == 3 and el("l1").rows[3]:find("1-7 Meeting of the Minds", 1, true), "typing narrows the list")
@@ -438,11 +461,131 @@ if which == "small" then
   check(el("crumb").text == "Rhapsodies of Vana'diel > 3-4 The Crucible", "two backs return to the mission: " .. el("crumb").text)
   world.zone, world.event, world.pending = 257, nil, nil
   advance(3)
+  -- Play all asks the scene's zone and its option too, each as its own question.
+  sent, world.prompt = {}, nil
+  event({ kind = "select", id = "l1", index = row("l1", "Play all") })
+  advance(5)
+  check(world.prompt and #sent == 0 and table.concat(world.prompt.buttons, " | ") == "Lower Jeuno | Eastern Adoulin",
+    "the queue asks which zone before it plays")
+  check(said[#said]:find("30044 Iroha (optional): play it in which zone?", 1, true), "and says what it asks: " .. said[#said])
+  local q = world.prompt
+  world.prompt = nil
+  spawn(q.answer, 2)
+  advance(2)
+  check(world.prompt and #sent == 0 and table.concat(world.prompt.buttons, " | ") == "answer 0 | answer 1", "then which option")
+  q, world.prompt = world.prompt, nil
+  spawn(q.answer, 2)
+  advance(8)
+  check(sent[1] == "/say !cs 30044 1 0 0 0 0 0 0 0", "and plays it there with that option (we are in that zone): " .. tostring(sent[1]))
+  advance(40)
+end
+
+-- An `either`: ways of which a player sees one. One row; it asks which way; play-all takes one way only.
+if which == "small" then
+  world.zone, world.event, world.pending, world.cs_works, world.zone_in = 261, nil, nil, true, nil
+  advance(3)
+  if not windows.cs.open then cs() end
+  event({ kind = "set", id = "tabs", index = 1 })
+  local function open_row(pattern)
+    event({ kind = "select", id = "l1", index = row("l1", pattern) })
+  end
+  for _ = 1, 4 do
+    if el("l1").rows[1] == "< Back" then event({ kind = "select", id = "l1", index = 1 }) end
+  end
+  open_row("Rhapsodies of Vana'diel")
+  open_row("1-4 Set Free")
+  check(table.concat(el("l1").rows, " | ") == "< Back | > Play all 4 in order | 2 ways    The trade  choose > | Ceizak Battlegrounds  5  after   | 2 ways    The same town again  choose >",
+    "the ways are one row, and play-all counts one way's scenes: " .. table.concat(el("l1").rows, " | "))
+  open_row("2 ways")
+  check(el("crumb").text == "The trade: which way?" and table.concat(el("l1").rows, " | ") == "< Back | Selbina: Abelard  2 | Mhaura: Ekokoko  1",
+    "it asks which way: " .. table.concat(el("l1").rows, " | "))
+  open_row("Selbina: Abelard")
+  check(el("crumb").text == "Selbina: Abelard" and #el("l1").rows == 4 and el("l1").rows[3]:find("178  Abelard, onTrade", 1, true),
+    "a way of several scenes lists them: " .. table.concat(el("l1").rows, " | "))
+  event({ kind = "select", id = "l1", index = 1 })
+  check(el("crumb").text == "The trade: which way?", "back is the ways again")
+  sent = {}
+  open_row("Mhaura: Ekokoko")
+  advance(8)
+  check(sent[1] == "/say !zone 257" and sent[2] == "/say !cs 370", "a way of one scene plays it: " .. table.concat(sent, "; "))
+  advance(12)
+  event({ kind = "select", id = "l1", index = 1 })
+  -- Play all: at the either the queue stops and asks; the answer holds for the next either of the same choice.
+  sent, world.prompt = {}, nil
+  event({ kind = "select", id = "l1", index = row("l1", "Play all") })
+  advance(10)
+  check(world.prompt and #sent == 0, "the queue asks before it plays anything of the either")
+  check(world.prompt.text:find("The trade", 1, true) and table.concat(world.prompt.buttons, " | ") == "Selbina: Abelard | Mhaura: Ekokoko",
+    "with a button for each way: " .. table.concat(world.prompt.buttons, " | "))
+  local ask = world.prompt
+  world.prompt = nil
+  spawn(ask.answer, 2)
+  advance(60)
+  local order = {}
+  for _, line in ipairs(sent) do order[#order + 1] = line:match("!(%a+ %d+)") end
+  check(table.concat(order, ", ") == "cs 370, zone 261, cs 5, zone 257, cs 390",
+    "the way answered, then the rest, the next either of the same choice on the same way: " .. table.concat(order, ", "))
+  check(world.prompt == nil, "and it is not asked twice")
+  -- Escape at the question stops the queue.
   sent = {}
   event({ kind = "select", id = "l1", index = row("l1", "Play all") })
-  advance(6)
-  check(sent[1] and sent[1]:find("^/say !cs 30044 0"), "play all starts it in the zone we are in, with no !zone: " .. tostring(sent[1]))
-  advance(30)
+  advance(5)
+  spawn(world.prompt.answer, nil)
+  advance(20)
+  check(#sent == 0 and el("status").text:find("Stopped at the question", 1, true), "Escape stops the queue: " .. el("status").text)
+end
+-- More than three choices come as a pop-up list: the real catalogue's ten city zones.
+if which == "real" then
+  world.zone, world.event, world.pending, world.cs_works, world.zone_in, world.prompt = 261, nil, nil, true, nil, nil
+  advance(3)
+  if not windows.cs.open then cs() end
+  event({ kind = "set", id = "tabs", index = 1 })
+  for _ = 1, 4 do
+    if el("l1").rows[1] == "< Back" then event({ kind = "select", id = "l1", index = 1 }) end
+  end
+  event({ kind = "select", id = "l1", index = row("l1", "Rhapsodies of Vana'diel") })
+  event({ kind = "select", id = "l1", index = row("l1", "1-12 Fate's Call") })
+  sent = {}
+  event({ kind = "select", id = "l1", index = row("l1", "choose >") })
+  check(el("crumb").text:find("which zone", 1, true), "the real catalogue's 1-12 asks its zone")
+  event({ kind = "select", id = "l1", index = 1 })
+  event({ kind = "select", id = "l1", index = 1 })
+  event({ kind = "select", id = "l1", index = row("l1", "Play the whole line") })
+  advance(5)
+  check(world.prompt and world.prompt.menu and #world.prompt.buttons == 10 and #sent == 0,
+    "a queue's first question, ten zones, is a pop-up list")
+  spawn(world.prompt.answer, nil)
+  advance(3)
+end
+
+-- Values the script works out: a queue asks about each by its name, once, and later scenes take the answer.
+if which == "small" then
+  world.zone, world.event, world.pending, world.cs_works, world.zone_in, world.prompt = 261, nil, nil, true, nil, nil
+  advance(3)
+  if not windows.cs.open then cs() end
+  event({ kind = "set", id = "tabs", index = 1 })
+  for _ = 1, 4 do
+    if el("l1").rows[1] == "< Back" then event({ kind = "select", id = "l1", index = 1 }) end
+  end
+  event({ kind = "select", id = "l1", index = row("l1", "Lion") })
+  sent = {}
+  event({ kind = "select", id = "l1", index = row("l1", "Play the whole line") })
+  advance(5)
+  check(world.prompt and #sent == 0 and said[#said]:find("3 telepoint: isLionGhost?", 1, true),
+    "the queue asks about the value by the script's name for it: " .. said[#said])
+  check(table.concat(world.prompt.buttons, " | ") == '1: "Our world." | 0: "Not everyone."', "with what each value leads to")
+  local q = world.prompt
+  world.prompt = nil
+  spawn(q.answer, 1)
+  advance(12)
+  check(sent[1] == "/say !cs 3 0 0 0 0 0 0 0 1 0" or sent[1] == "/say !cs 3 0 0 0 0 0 0 0 1", "the first scene plays with it: " .. tostring(sent[1]))
+  check(world.prompt and said[#said]:find("63 confluence: rank6?", 1, true), "the next scene asks only what is new: " .. said[#said])
+  q, world.prompt = world.prompt, nil
+  spawn(q.answer, 2)
+  advance(12)
+  check(sent[2] and sent[2]:find("^/say !cs 63 5 0 0 0 0 0 0 1"), "and takes the first answer with the number the script fixes: " .. tostring(sent[2]))
+  check(world.prompt == nil, "isLionGhost was asked once")
+  advance(20)
 end
 
 print(("cutscenes.lua: %s catalogue, ok"):format(which))

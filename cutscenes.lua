@@ -80,6 +80,7 @@ local VIEWS = {
   zone = { col("Event", 55, true), col("Scene"), col("Starts with", 120), col("From", 170) },
   search = { col("Where", 170), col("Event", 55, true), col("What") },
   askzone = { col("Zone"), col("Id", 45, true) },
+  askway = { col("Which way"), col("Scenes", 70, true) },
   askoption = { col("Option"), col("Parameters", 110) },
 }
 
@@ -114,16 +115,23 @@ end
 -- A scene with something to choose before it plays: the zone, when it plays in several, or which of its options
 -- (scene.ask: its variants are choices, not just the ways the scripts happen to start it).
 local function asks(scene)
-  return scene.zones ~= nil or (scene.ask and #scene.variants > 1)
+  return scene.either ~= nil or scene.zones ~= nil or (scene.ask and #scene.variants > 1)
 end
 
 -- A scene's rows on the page `view` ("entry", "zone" or "search"): one for each variant; or, for a scene with
 -- something to choose, one row that opens the questions (ask_rows).
 local function scene_rows(rows, scene, view, source)
+  if scene.either and view == "search" then -- found by what plays: each way's own scenes
+    for _, way in ipairs(scene.either) do
+      for _, s in ipairs(way.scenes) do scene_rows(rows, s, view, source) end
+    end
+    return
+  end
   local label = scene.label ~= "" and scene.label or "(no label)"
   local what = clip(label, view == "search" and 70 or 46) -- what its column holds; the whole of it is the row's tip
   local where = scene.zones and ("%d zones"):format(#scene.zones) or zone_name(scene.zone)
   local event = ("%d"):format(scene.event)
+  if scene.either then where, event = ("%d ways"):format(#scene.either), "" end
   local function cells(starts)
     if view == "entry" then return { where, event, what, clip(starts, 24) } end
     if view == "zone" then return { event, what, clip(starts, 20), clip(source or "", 30) } end
@@ -150,6 +158,20 @@ end
 -- place in the path, { ask = scene, zone = chosen or nil }.
 local function ask_rows(ask)
   local scene, rows = ask.ask, { back_row() }
+  if scene.either then -- which way, then that way's scenes as a mission's are listed
+    if not ask.way then
+      for _, way in ipairs(scene.either) do
+        rows[#rows + 1] = row_of("askway", { way.label, ("%d"):format(#way.scenes) }, { ask = ask, way = way })
+      end
+      return rows, clip(scene.label, 60) .. ": which way?", "askway"
+    end
+    if #ask.way.scenes > 1 then
+      rows[#rows + 1] = row_of("all", { ("> Play all %d in order"):format(#ask.way.scenes) },
+        { entries = { { scenes = ask.way.scenes } }, title = ask.way.label })
+    end
+    for _, s in ipairs(ask.way.scenes) do scene_rows(rows, s, "entry") end
+    return rows, ask.way.label, "entry"
+  end
   local what = ("%d %s"):format(scene.event, clip(scene.label, 40))
   if scene.zones and not ask.zone then
     for _, zone in ipairs(scene.zones) do
@@ -165,22 +187,26 @@ local function ask_rows(ask)
   return rows, ("%s in %s: which option?"):format(what, zone_name(zone)), "askoption"
 end
 
--- The zone "play all" plays a scene in: the one we are in when the scene plays there, else its first.
-local function home_zone(scene)
-  local here = game.zone()
-  for _, zone in ipairs(scene.zones or {}) do
-    if zone == here then return zone end
-  end
-  return scene.zone
+-- What "play all" queues, in order: a scene with nothing to choose as it plays, and one with something to choose
+-- (an `either`, several zones, options) as a question to ask when the queue gets there ({ choose = scene }; `play`
+-- asks and puts what was chosen in its place).
+local function queue_item(scene)
+  return asks(scene) and { choose = scene } or playable(scene, scene.variants[1])
 end
 
--- The first variant of every scene, in order: what "play all" queues.
 local function queue_of(entries)
   local q = {}
   for _, e in ipairs(entries) do
-    for _, s in ipairs(e.scenes) do q[#q + 1] = playable(s, s.variants[1], home_zone(s)) end
+    for _, s in ipairs(e.scenes) do q[#q + 1] = queue_item(s) end
   end
   return q
+end
+
+-- How many scenes a queue will play, counting an `either` as its first way's.
+local function queue_size(q)
+  local n = 0
+  for _, item in ipairs(q) do n = n + (item.choose and item.choose.either and #item.choose.either[1].scenes or 1) end
+  return n
 end
 
 local function sorted_zones()
@@ -427,6 +453,23 @@ local function remember(p)
     pos = p.pos, name = p.name }
 end
 
+-- Asks the player to choose in mid-queue: a few short choices as buttons in the middle of the screen, more or
+-- longer ones as a pop-up list at the pointer (the status line and the log say what is asked). The choice's number, or nil when the
+-- player closed it or the queue was stopped; the queue then ends there.
+local function ask(gen, question, labels)
+  local answer, answered = nil, false
+  local function got(k) answer, answered = k, true end
+  status(question)
+  say(question)
+  local short = #labels <= 3
+  for _, label in ipairs(labels) do short = short and #label <= 30 end -- a button holds a few words, not a line
+  if short then ui.prompt(question, labels, got) else ui.menu(labels, got) end
+  wait_until(function() return answered or run.gen ~= gen end)
+  if run.gen ~= gen then return nil end
+  if not answer then status("Stopped at the question: " .. question) end
+  return answer
+end
+
 -- Plays the scenes in order. Call it from the player's input only (see the top of the file).
 local function play(scenes, title)
   if #scenes == 0 then return end
@@ -440,7 +483,68 @@ local function play(scenes, title)
   local reopen = ui.is_open(WIN)
   ui.close(WIN)
   local ok, err = pcall(function()
-    for i, p in ipairs(scenes) do
+    local chosen, i = {}, 0 -- chosen: the way taken for each `choice` this queue has asked about
+    while i < #scenes do
+      i = i + 1
+      -- A scene with something to choose: ask (the user, 2026-12-02: "instead of just picking the first, ask which
+      -- to play", and the same for zones and options). An `either` is asked once for all the eithers of one
+      -- decision and its way's scenes take its place; a zone is asked once for all the scenes of the same zones;
+      -- a value the script works out once for all the scenes it starts with that value.
+      while scenes[i].choose do
+        local scene = scenes[i].choose
+        if scene.either then
+          local k = scene.choice and chosen[scene.choice]
+          if not k then
+            local labels = {}
+            for n, w in ipairs(scene.either) do labels[n] = w.label end
+            k = ask(gen, scene.label .. ": which way?", labels)
+            if not k then return end
+            if scene.choice then chosen[scene.choice] = k end
+          end
+          table.remove(scenes, i)
+          for n, s in ipairs(scene.either[k].scenes) do table.insert(scenes, i + n - 1, queue_item(s)) end
+        else
+          local what = ("%d %s"):format(scene.event, clip(scene.label, 50))
+          local zone, variant = scene.zone, scene.variants[1]
+          if scene.zones then
+            local key = "zones " .. table.concat(scene.zones, " ")
+            if not chosen[key] then
+              local labels = {}
+              for n, z in ipairs(scene.zones) do labels[n] = zone_name(z) end
+              chosen[key] = ask(gen, what .. ": play it in which zone?", labels)
+              if not chosen[key] then return end
+            end
+            zone = scene.zones[chosen[key]]
+          end
+          if scene.asks then
+            -- One question a value the script works out, kept by the script's own name for it: a queue asks
+            -- "isLionGhost?" once and every later scene started with that value takes the answer (the user,
+            -- 2026-12-02: "link the other redundant options, too -- like is lion a ghost?").
+            local params = { table.unpack(scene.base) }
+            for _, a in ipairs(scene.asks) do
+              local key = "value " .. a.name
+              if chosen[key] == nil then
+                local labels = {}
+                for n, v in ipairs(a.values) do labels[n] = clip(v.label, 60) end
+                local k = ask(gen, ("%s: %s?"):format(what, a.name), labels)
+                if not k then return end
+                chosen[key] = a.values[k].value
+              end
+              params[a.index + 1] = chosen[key]
+            end
+            while #params > 0 and params[#params] == 0 do params[#params] = nil end
+            variant = { params = params, text_table = variant.text_table }
+          elseif scene.ask and #scene.variants > 1 then
+            local labels = {}
+            for n, v in ipairs(scene.variants) do labels[n] = clip(v.label or ("option %d"):format(n), 60) end
+            local k = ask(gen, what .. ": which option?", labels)
+            if not k then return end
+            variant = scene.variants[k]
+          end
+          scenes[i] = playable(scene, variant, zone)
+        end
+      end
+      local p = scenes[i]
       remember(p)
       local head = #scenes > 1 and ("%d/%d %s"):format(i, #scenes, p.name or "") or (p.name or "")
       status("Playing " .. head)
@@ -561,16 +665,15 @@ local function rows_for(tab)
     if entry then
       crumb, view = line.name .. " > " .. entry.name, "entry"
       rows[1] = back_row()
-      local q = queue_of({ entry })
-      if #q > 1 then
-        rows[2] = row_of("all", { ("> Play all %d in order"):format(#q) }, { entries = { entry }, title = entry.name })
+      local count = queue_size(queue_of({ entry }))
+      if count > 1 then
+        rows[2] = row_of("all", { ("> Play all %d in order"):format(count) }, { entries = { entry }, title = entry.name })
       end
       for _, s in ipairs(entry.scenes) do scene_rows(rows, s, "entry") end
     elseif line then
       crumb, view = line.name, "line"
       rows[1] = back_row()
-      local q = queue_of(line.entries)
-      rows[2] = row_of("all", { "> Play the whole line in order", ("%d"):format(#q) },
+      rows[2] = row_of("all", { "> Play the whole line in order", ("%d"):format(queue_size(queue_of(line.entries))) },
         { entries = line.entries, title = line.name })
       for _, e in ipairs(line.entries) do
         rows[#rows + 1] = row_of("entry", { e.name, ("%d"):format(#e.scenes) }, { line = line, entry = e })
@@ -704,6 +807,19 @@ local function activate(tab, row)
     play({ row.play })
   elseif row.kind == "all" then
     play(queue_of(row.entries), row.title) -- made now: a scene of several zones plays in the one we are in
+  elseif row.kind == "askway" then -- the way is chosen: its only scene plays (or asks), several are listed
+    local way = row.way
+    if #way.scenes == 1 and not asks(way.scenes[1]) then
+      play({ playable(way.scenes[1], way.scenes[1].variants[1]) })
+    elseif #way.scenes == 1 then
+      n.path[#n.path + 1] = { ask = way.scenes[1] }
+      n.at[#n.path + 1], n.find = 1, ""
+      refresh()
+    else
+      row.ask.way = way
+      n.at[depth], n.find = 1, ""
+      refresh()
+    end
   elseif row.kind == "askzone" then -- the zone is chosen: play, or go on to the options
     local scene = row.ask.ask
     if scene.ask and #scene.variants > 1 then
@@ -715,7 +831,9 @@ local function activate(tab, row)
     end
   elseif row.kind == "back" then
     local top = n.path[#n.path]
-    if type(top) == "table" and top.ask and top.zone and top.ask.zones then
+    if type(top) == "table" and top.ask and top.way then
+      top.way, n.at[depth], n.find = nil, 1, "" -- from a way's scenes back to the ways
+    elseif type(top) == "table" and top.ask and top.zone and top.ask.zones then
       top.zone, n.at[depth], n.find = nil, 1, "" -- from the options back to the zones
     else
       n.path[#n.path], n.at[depth], n.find = nil, nil, ""
