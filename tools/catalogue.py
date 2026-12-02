@@ -5,12 +5,17 @@
 
 It reads, without running any Lua: scripts/missions/<line>/*.lua (a storyline per folder, in file name order),
 scripts/quests/<area>/*.lua (a storyline per area) and scripts/zones/<Zone>/**.lua. A scene is one event id in one
-zone; each distinct set of parameters it is started with is a variant. Only calls whose event id is a number in the
+zone (a hand-kept scene may name several, `zones`: the same event wherever the player is); each distinct set of
+parameters it is started with is a variant. Only calls whose event id is a number in the
 source are listed: startEvent, startCutscene, startOptionalCutscene, the interaction framework's progressEvent,
 event, cutscene, progressCutscene and priorityEvent, and what an onZoneIn gives back.
 
 A scene started by an NPC carries that NPC's place (`pos = {x, y, z, rotation}`, from data/zones/<zone>/npcs.yaml),
 for standing there before it is played.
+
+Scenes the scripts do not name come from a hand-kept file, extra-scenes.json (--extra; its own "about" says how
+it is written): LandSandBoat has not scripted every mission. They are listed like any other scene, the entry's
+`file` naming that file. vana-client-spoken's pipeline reads the same file for a storyline's lines.
 
 A parameter that is not a number (or an enum such as xi.item.X, read from data/enums and scripts/enum) is written as
 0, and the variant keeps the call's own text in `args`.
@@ -18,6 +23,7 @@ A parameter that is not a number (or an enum such as xi.item.X, read from data/e
 Python 3 standard library only.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -528,7 +534,69 @@ def lua_files(folder):
     return sorted(n for n in os.listdir(folder) if n.endswith(".lua"))
 
 
-def build(lsb):
+def load_extra(path):
+    """extra-scenes.json as {storyline id: [(entry name, [scene])]}; {} when there is no such file. The id is the
+    catalogue's: `rov` for missions/rov, `quests-jeuno` for quests/jeuno. A scene comes back in the catalogue's own
+    shape, with `zones` when it plays in several (`zone` is then the first), and `ask` when its variants are options
+    to choose between (a `note` is for whoever reads the file, and is not listed). What is wrong in the file is an error naming the entry: a scene left out silently would not be missed."""
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    out = {}
+    for source, entries in (doc.get("storylines") or {}).items():
+        kind, _, name = source.partition("/")
+        if kind not in ("missions", "quests") or not name:
+            raise ValueError(f"{path}: {source!r} is not missions/<folder> or quests/<area>")
+        rows = out.setdefault(name if kind == "missions" else "quests-" + name, [])
+        for e in entries:
+            scenes = []
+            for s in e.get("scenes") or []:
+                # what it can be started with: its options when it has them, else its params once
+                starts = s.get("options") or [{"params": s.get("params") or [], "label": ""}]
+                params = [v for o in starts for v in (o.get("params") or [])]
+                where = s.get("zones") if "zones" in s else [s.get("zone")]
+                if not where or not all(type(v) is int for v in (*where, s.get("event"), *params)):
+                    raise ValueError(f"{path}: {e.get('name')!r}: a scene needs a zone (or zones) and an event, "
+                                     f"and its params, as numbers: {s!r}")
+                label = (s.get("label") or "") + (" (optional)" if s.get("optional") else "")
+                # `copies` (the same scene under another event id) are not listed: the browser plays the scene
+                scenes.append({"zone": where[0], "zones": list(where) if len(where) > 1 else None,
+                               "event": s["event"], "label": label, "pos": None, "ask": bool(s.get("options")),
+                               "variants": [{"params": list(o.get("params") or []), "text_table": None,
+                                             "args": None, "label": o.get("label") or ""} for o in starts]})
+            if not e.get("name"):
+                raise ValueError(f"{path}: an entry of {source!r} has no name")
+            rows.append((e["name"], scenes))
+    return out
+
+
+def merge_extra(storylines, extra, file="extra-scenes.json"):
+    """Add the hand-kept scenes: to the entry of the same name when the scripts have one (a scene it already has
+    is left as the scripts give it), else as a new entry after the scripted ones; a storyline the scripts lack is
+    added at the end. Returns how many scenes were added."""
+    added = 0
+    for sid, rows in extra.items():
+        line = next((s for s in storylines if s["id"] == sid), None)
+        if line is None:
+            quest = sid.startswith("quests-")
+            name = ("Quests: " + QUEST_AREAS.get(sid[7:], pretty(sid[7:]))) if quest else MISSION_LINES.get(sid, pretty(sid))
+            line = {"id": sid, "name": name, "kind": "quest" if quest else "mission", "entries": []}
+            storylines.append(line)
+        for name, scenes in rows:
+            entry = next((e for e in line["entries"] if e["name"] == name), None)
+            if entry is None:
+                entry = {"name": name, "file": file, "scenes": []}
+                line["entries"].append(entry)
+            have = {(s["zone"], s["event"]) for s in entry["scenes"]}
+            for s in scenes:
+                if (s["zone"], s["event"]) not in have:
+                    entry["scenes"].append(s)
+                    added += 1
+    return added
+
+
+def build(lsb, extra=None):
     zones, zone_keys = load_zones(lsb)
     enums = load_enums(lsb)
     places = load_places(lsb, zones)
@@ -568,6 +636,8 @@ def build(lsb):
                                     os.path.join(qdir, d), lua_files(os.path.join(qdir, d))))
     storylines.append(storyline("quests", "Quests: others", "quest", qdir, lua_files(qdir)))
     storylines = [s for s in storylines if s]
+    stats["extra"] = merge_extra(storylines, extra or {})
+    storylines = [s for s in storylines if s["entries"]]
 
     zone_names, by_zone = {}, {}
     zdir = os.path.join(scripts, "zones")
@@ -588,8 +658,10 @@ def build(lsb):
     for line in storylines:
         for e in line["entries"]:
             for s in e["scenes"]:
-                zone_names.setdefault(s["zone"], pretty(zone_keys.get(s["zone"], str(s["zone"]))).title())
-                by_zone.setdefault(s["zone"], []).append({**s, "source": f"{line['name']}: {e['name']}"})
+                for z in s.get("zones") or [s["zone"]]:   # a scene that plays in several zones is in each one's list
+                    zone_names.setdefault(z, pretty(zone_keys.get(z, str(z))).title())
+                    by_zone.setdefault(z, []).append({**s, "zone": z, "zones": None,
+                                                      "source": f"{line['name']}: {e['name']}"})
     for rows in by_zone.values():
         rows.sort(key=lambda s: s["event"])  # stable: the zone's own scripts first
 
@@ -620,6 +692,10 @@ def lua_scene(s, extra=""):
         if v["label"]:
             parts.append("label=" + lua_str(v["label"]))
         variants.append("{" + ",".join(parts) + "}")
+    if s.get("ask"):
+        extra += "ask=true,"
+    if s.get("zones"):
+        extra += "zones={" + ",".join(str(z) for z in s["zones"]) + "},"
     if s.get("pos"):
         extra += "pos={" + ",".join(f"{v:g}" for v in s["pos"]) + "},"
     return (f"{{zone={s['zone']},event={s['event']},label={lua_str(s['label'])},{extra}"
@@ -654,10 +730,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--lsb", required=True, help="the LandSandBoat clone")
     ap.add_argument("--out", required=True, help="the Lua file to write")
+    ap.add_argument("--extra", help="extra-scenes.json: hand-kept scenes the scripts do not name")
     a = ap.parse_args()
     if not os.path.isdir(os.path.join(a.lsb, "scripts", "zones")):
         sys.exit(f"{a.lsb} is not a LandSandBoat clone (no scripts/zones): make lsb-up clones one")
-    cat, stats = build(a.lsb)
+    try:
+        cat, stats = build(a.lsb, load_extra(a.extra))
+    except ValueError as e:
+        sys.exit(str(e))
     env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
     r = subprocess.run(["git", "-C", a.lsb, "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True, env=env)
     text = to_lua(cat, r.stdout.strip() if r.returncode == 0 else "")
@@ -670,6 +750,8 @@ def main():
           f"scenes; {stats['zones']} zones with {stats['zone_scenes']} scenes, {stats['placed']} of them with the "
           f"place of the NPC that starts them ({len(text) // 1024} KB, "
           f"{stats['files']} files read)")
+    if stats["extra"]:
+        print(f"{stats['extra']} scenes added from {a.extra}: ones the scripts do not name")
     print(f"left out: {stats['computed']} calls whose event id is not a number in the source, "
           f"{stats['no_zone']} outside a zone's table")
 

@@ -1,0 +1,74 @@
+{
+ "about": [
+  "Scenes LandSandBoat's scripts do not name, kept by hand. tools/catalogue.py adds them to the cutscene",
+  "browser's catalogue, and vana-client-spoken's pipeline adds them to the storyline's lines.",
+  "A key is a storyline as LandSandBoat's folders name it: missions/<folder> or quests/<area>. Under it,",
+  "entries in story order; an entry is a mission or quest by name with its scenes in the order they play.",
+  "A scene: event and zone (numbers), or zones (a list) when the same event plays in several and the player's",
+  "place decides which; label (what it is); and optionally params (what the event is started with), optional",
+  "(true when the mission can pass without it), note (how we know, or what is unknown) and copies.",
+  "options: the values the scene can be started with when they change what is said, each with params and a",
+  "label saying what it gives; the browser asks which before it plays (and which zone, when there are several).",
+  "copies: other events that are this scene again, each with event, zones and a note saying how it differs.",
+  "The browser lists the scene only, never its copies; the pipeline reads the copies too, for where a line is from.",
+  "An entry may carry a note too."
+ ],
+ "storylines": {
+  "missions/rov": [
+   {
+    "name": "3-4 The Crucible",
+    "note": "Named by the user, 2026-12-02; LandSandBoat's Rhapsodies scripts end at 2-25. What starts 30044 rather than 30045, and what the server's answer means, are not known: a retail capture of the scene starting would say.",
+    "scenes": [
+     {
+      "event": 30044,
+      "zones": [
+       230,
+       231,
+       232,
+       234,
+       235,
+       236,
+       238,
+       239,
+       240,
+       241
+      ],
+      "optional": true,
+      "label": "Iroha: the orb guides you to Ceizak Battlegrounds",
+      "options": [
+       {
+        "params": [
+         0
+        ],
+        "label": "answer 0: \"I must confess my trepidation...\""
+       },
+       {
+        "params": [
+         1
+        ],
+        "label": "answer 1: \"He claims that not even the crystal...\""
+       }
+      ],
+      "note": "Iroha alone, the same lines in every zone. It sends an event update (option 1) and waits for the server's answer, which is the event's first parameter and chooses between two lines. LandSandBoat has no script for it and answers the update with a release only (seen 2026-12-02), so the parameter the event was started with stands: that is what the options below set.",
+      "copies": [
+       {
+        "event": 30045,
+        "zones": [
+         232,
+         235,
+         238
+        ],
+        "note": "30044 with the option prefilled: the same code and lines without the event update and the wait for its answer, so the value that chooses the line is what the event was started with."
+       }
+      ]
+     },
+     {
+      "zone": 261,
+      "event": 34,
+      "label": "Iroha and Balamor"
+     }
+    ]
+   }
+  ]
+ }
+}

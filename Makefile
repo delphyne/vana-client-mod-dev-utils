@@ -168,7 +168,7 @@ lsb-blanks: check-python lsb-clone
 # The scenes for the cutscene browser, read from the clone's scripts (nothing of LSB's is run). The file is
 # git-ignored: make it again after make lsb-pull.
 catalogue: check-python lsb-clone
-	@$(PYTHON) -I tools/catalogue.py --lsb "$(LSB_DIR)" --out data/catalogue.lua
+	@$(PYTHON) -I tools/catalogue.py --lsb "$(LSB_DIR)" --out data/catalogue.lua --extra extra-scenes.json
 
 lsb-up: lsb-image lsb-meshes lsb-blanks
 	$(COMPOSE) up --detach --wait

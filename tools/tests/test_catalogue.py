@@ -306,5 +306,80 @@ class Catalogue(unittest.TestCase):
             self.assertEqual(subprocess.run([luac, "-p", path]).returncode, 0)
 
 
+class ExtraTest(unittest.TestCase):
+    """The hand-kept scenes, extra-scenes.json."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.path = os.path.join(self.dir, "extra-scenes.json")
+
+    def extra(self, storylines):
+        import json
+        write(self.path, json.dumps({"about": ["..."], "storylines": storylines}))
+        return cat.load_extra(self.path)
+
+    def test_no_file_is_nothing(self):
+        self.assertEqual(cat.load_extra(self.path), {})
+        self.assertEqual(cat.load_extra(None), {})
+
+    def test_scenes_are_added_to_their_storyline(self):
+        scripted = {"zone": 257, "event": 1, "label": "scripted", "pos": None, "variants": []}
+        lines = [{"id": "rov", "name": "Rhapsodies of Vana'diel", "kind": "mission", "entries": [
+            {"name": "2-25 Wisdom", "file": "missions/rov/2_25_Wisdom.lua", "scenes": [scripted]}]}]
+        extra = self.extra({
+            "missions/rov": [
+                {"name": "2-25 Wisdom", "scenes": [{"zone": 257, "event": 1, "label": "ours"},
+                                                    {"zone": 257, "event": 2, "label": "after it"}]},
+                {"name": "3-4 The Crucible", "note": "the first cutscene is not known",
+                 "scenes": [{"zone": 261, "event": 34, "label": "Iroha and Balamor", "params": [1, 0, 2],
+                             "note": "named by hand"}]}],
+            "quests/adoulin": [{"name": "A Quest", "scenes": [{"zone": 257, "event": 9}]}]})
+        self.assertEqual(cat.merge_extra(lines, extra), 3)
+        rov = lines[0]["entries"]
+        self.assertEqual([s["label"] for s in rov[0]["scenes"]], ["scripted", "after it"],
+                         "a scene the scripts have is left as they give it")
+        self.assertEqual(rov[1], {"name": "3-4 The Crucible", "file": "extra-scenes.json", "scenes": [
+            {"zone": 261, "zones": None, "event": 34, "label": "Iroha and Balamor", "pos": None, "ask": False,
+             "variants": [{"params": [1, 0, 2], "text_table": None, "args": None, "label": ""}]}]})
+        self.assertEqual((lines[1]["id"], lines[1]["name"], lines[1]["kind"]),
+                         ("quests-adoulin", "Quests: Adoulin", "quest"), "a storyline the scripts lack is added")
+        text = cat.to_lua({"storylines": lines, "zones": {}, "by_zone": {}}, "abc")
+        self.assertIn('{zone=261,event=34,label="Iroha and Balamor",variants={{params={1,0,2}}}}', text,
+                      "a note is for the file's reader, not the list")
+
+    def test_a_scene_in_several_zones_is_one_scene_and_its_copies_are_not_listed(self):
+        extra = self.extra({"missions/rov": [{"name": "3-4 The Crucible", "scenes": [
+            {"event": 30044, "zones": [230, 235], "optional": True, "label": "Iroha",
+             "options": [{"params": [0], "label": "answer 0"}, {"params": [1], "label": "answer 1"}],
+             "copies": [{"event": 30045, "zones": [235], "note": "the option prefilled"}]},
+            {"zone": 261, "event": 34, "label": "Iroha and Balamor"}]}]})
+        first, second = extra["rov"][0][1]
+        self.assertEqual((first["zone"], first["zones"], first["event"], first["label"]),
+                         (230, [230, 235], 30044, "Iroha (optional)"))
+        self.assertEqual(len(extra["rov"][0][1]), 2, "30045 is not a scene of its own")
+        lines = []
+        cat.merge_extra(lines, extra)
+        text = cat.to_lua({"storylines": lines, "zones": {}, "by_zone": {}}, "abc")
+        self.assertIn('{zone=230,event=30044,label="Iroha (optional)",ask=true,zones={230,235},'
+                      'variants={{params={0},label="answer 0"},{params={1},label="answer 1"}}}', text)
+        self.assertLess(text.index("event=30044"), text.index("event=34,"), "in the order they play")
+
+    def test_what_is_wrong_in_the_file_is_said(self):
+        for bad, why in (({"rov": []}, "is not missions/<folder> or quests/<area>"),
+                         ({"missions/rov": [{"name": "x", "scenes": [{"zone": "261", "event": 34}]}]}, "as numbers"),
+                         ({"missions/rov": [{"name": "x", "scenes": [{"zones": [], "event": 34}]}]}, "as numbers"),
+                         ({"missions/rov": [{"scenes": []}]}, "has no name")):
+            with self.assertRaises(ValueError) as e:
+                self.extra(bad)
+            self.assertIn(why, str(e.exception))
+
+    def test_the_repos_own_file_is_well_formed(self):
+        extra = cat.load_extra(os.path.join(HERE, "..", "..", "extra-scenes.json"))
+        scenes = [s for name, scenes in extra["rov"] if name == "3-4 The Crucible" for s in scenes]
+        self.assertEqual([(s["event"], s["zones"] and len(s["zones"])) for s in scenes], [(30044, 10), (34, None)])
+        self.assertNotIn(30045, [s["event"] for s in scenes])
+
+
 if __name__ == "__main__":
     unittest.main()
