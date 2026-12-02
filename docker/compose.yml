@@ -30,6 +30,10 @@ x-common: &common
     XI_NETWORK_TLS_CERT: /server/certs/login.cert
     XI_LOGIN_VER_LOCK: 0
     XI_MAIN_NEW_CHARACTER_CUTSCENE: 0
+    # The map server kills itself when its main loop goes 2 seconds without a tick (the inactivity watchdog). In
+    # Docker on a laptop the whole VM can stall for longer than that, and the server then dies in mid-scene, twice
+    # so far (2026-12-01 and 12-02, each in an ordinary mob tick). Ten minutes: a real hang still ends it.
+    XI_MAIN_INACTIVITY_WATCHDOG_PERIOD: 600000
   volumes:
     - certs:/server/certs
     - navmeshes:/server/navmeshes
