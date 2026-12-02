@@ -1,4 +1,7 @@
 .DS_Store
 build/
 data/catalogue.lua
+data/computed-scenes.txt
+data/event-options.json
+data/event-options.log
 __pycache__/

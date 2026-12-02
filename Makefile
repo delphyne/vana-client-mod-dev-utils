@@ -167,8 +167,24 @@ lsb-blanks: check-python lsb-clone
 
 # The scenes for the cutscene browser, read from the clone's scripts (nothing of LSB's is run). The file is
 # git-ignored: make it again after make lsb-pull.
+# The catalogue, then (when vana-client-spoken is beside this repo and the game's files are found) which start
+# values change what each scene says, read from the game's event files by its tools/event_options.py, and the
+# catalogue again with those as the options the browser asks about. Without that repo the catalogue has no such
+# options, and says nothing of it.
+SPOKEN ?= $(abspath ../vana-client-spoken)
 catalogue: check-python lsb-clone
-	@$(PYTHON) -I tools/catalogue.py --lsb "$(LSB_DIR)" --out data/catalogue.lua --extra extra-scenes.json
+	@$(PYTHON) -I tools/catalogue.py --lsb "$(LSB_DIR)" --out data/catalogue.lua --extra extra-scenes.json \
+		--computed data/computed-scenes.txt
+	@if [ -f "$(SPOKEN)/tools/event_options.py" ]; then \
+	  if $(PYTHON) -I "$(SPOKEN)/tools/event_options.py" --file data/computed-scenes.txt --map \
+	      > data/event-options.json.tmp 2> data/event-options.log; then \
+	    mv data/event-options.json.tmp data/event-options.json; tail -1 data/event-options.log; \
+	    $(PYTHON) -I tools/catalogue.py --lsb "$(LSB_DIR)" --out data/catalogue.lua --extra extra-scenes.json \
+	      --options data/event-options.json | grep "ask which option" || true; \
+	  else \
+	    rm -f data/event-options.json.tmp; echo "the scenes' options were not read (data/event-options.log says why)"; \
+	  fi; \
+	fi
 
 lsb-up: lsb-image lsb-meshes lsb-blanks
 	$(COMPOSE) up --detach --wait

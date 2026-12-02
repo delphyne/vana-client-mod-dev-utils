@@ -23,6 +23,7 @@ A parameter that is not a number (or an enum such as xi.item.X, read from data/e
 Python 3 standard library only.
 """
 import argparse
+import itertools
 import json
 import os
 import re
@@ -42,7 +43,7 @@ MISSION_LINES = {
 QUEST_AREAS = {
     "sandoria": "San d'Oria", "bastok": "Bastok", "windurst": "Windurst", "jeuno": "Jeuno",
     "otherAreas": "other areas", "outlands": "Outlands", "ahtUrhgan": "Aht Urhgan", "crystalWar": "Crystal War",
-    "abyssea": "Abyssea", "adoulin": "Adoulin", "hiddenQuests": "hidden quests",
+    "abyssea": "Abyssea", "adoulin": "Adoulin", "hiddenQuests": "hidden quests", "voidwatch": "Voidwatch",
 }
 
 # --- Lua tokens ----------------------------------------------------------------------------------------------------
@@ -546,7 +547,9 @@ def load_extra(path):
     """extra-scenes.json as {storyline id: [(entry name, [scene])]}; {} when there is no such file. The id is the
     catalogue's: `rov` for missions/rov, `quests-jeuno` for quests/jeuno. A scene comes back in the catalogue's own
     shape, with `zones` when it plays in several (`zone` is then the first), and `ask` when its variants are options
-    to choose between (a `note` is for whoever reads the file, and is not listed). What is wrong in the file is an error naming the entry: a scene left out silently would not be missed."""
+    to choose between (a `note` is for whoever reads the file, and is not listed). An `either` comes back as one
+    scene holding its ways (`either`: [{label, scenes}]), with the first way's first scene's zone and event as its
+    own. What is wrong in the file is an error naming the entry: a scene left out silently would not be missed."""
     if not path or not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
@@ -558,8 +561,7 @@ def load_extra(path):
             raise ValueError(f"{path}: {source!r} is not missions/<folder> or quests/<area>")
         rows = out.setdefault(name if kind == "missions" else "quests-" + name, [])
         for e in entries:
-            scenes = []
-            for s in e.get("scenes") or []:
+            def one(s):
                 # what it can be started with: its options when it has them, else its params once
                 starts = s.get("options") or [{"params": s.get("params") or [], "label": ""}]
                 params = [v for o in starts for v in (o.get("params") or [])]
@@ -569,10 +571,27 @@ def load_extra(path):
                                      f"and its params, as numbers: {s!r}")
                 label = (s.get("label") or "") + (" (optional)" if s.get("optional") else "")
                 # `copies` (the same scene under another event id) are not listed: the browser plays the scene
-                scenes.append({"zone": where[0], "zones": list(where) if len(where) > 1 else None,
-                               "event": s["event"], "label": label, "pos": None, "ask": bool(s.get("options")),
-                               "variants": [{"params": list(o.get("params") or []), "text_table": None,
-                                             "args": None, "label": o.get("label") or ""} for o in starts]})
+                return {"zone": where[0], "zones": list(where) if len(where) > 1 else None,
+                        "event": s["event"], "label": label, "pos": None, "ask": bool(s.get("options")),
+                        "rehome": bool(s.get("rehome")),
+                        "variants": [{"params": list(o.get("params") or []), "text_table": None,
+                                      "args": None, "label": o.get("label") or ""} for o in starts]}
+
+            scenes = []
+            for s in e.get("scenes") or []:
+                if "either" not in s:
+                    scenes.append(one(s))
+                    continue
+                # `either`: ways through this part of the story of which a player sees one, each a few scenes
+                ways = [{"label": w.get("label") or "", "scenes": [one(x) for x in w.get("scenes") or []]}
+                        for w in s["either"]]
+                if len(ways) < 2 or not all(w["scenes"] for w in ways):
+                    raise ValueError(f"{path}: {e.get('name')!r}: `either` needs two ways or more, each with "
+                                     f"its scenes: {s!r}")
+                first = ways[0]["scenes"][0]
+                scenes.append({"zone": first["zone"], "zones": None, "event": first["event"], "pos": None,
+                               "label": s.get("label") or "", "ask": False, "variants": first["variants"],
+                               "either": ways, "choice": s.get("choice")})
             if not e.get("name"):
                 raise ValueError(f"{path}: an entry of {source!r} has no name")
             rows.append((e["name"], scenes))
@@ -581,10 +600,12 @@ def load_extra(path):
 
 def merge_extra(storylines, extra, file="extra-scenes.json"):
     """Add the hand-kept scenes: to the entry of the same name when the scripts have one (a scene it already has
-    is left as the scripts give it), else as a new entry, put where its number says in a storyline that numbers
+    is left as the scripts give it but takes the file's place in the order; an `either` gathers the scripted
+    scenes it names into its ways; a `rehome` scene is taken out of the entry the scripts put it under, wherever
+    that is), else as a new entry, put where its number says in a storyline that numbers
     its entries (1-1 before 1-2) and after the scripted ones in one that does not; a storyline the scripts lack is
     added at the end. Returns how many scenes were added."""
-    added = 0
+    added, emptied = 0, []   # emptied: entries a scene was rehomed out of
     for sid, rows in extra.items():
         line = next((s for s in storylines if s["id"] == sid), None)
         if line is None:
@@ -597,17 +618,140 @@ def merge_extra(storylines, extra, file="extra-scenes.json"):
             if entry is None:
                 entry = {"name": name, "file": file, "scenes": []}
                 line["entries"].append(entry)
-            have = {(s["zone"], s["event"]) for s in entry["scenes"]}
+            # The file's scenes for this entry are in the order they play. A scene the scripts already list is
+            # taken from where the scripts put it (kept as they give it: place, parameters), so naming scripted
+            # scenes in the file is how their order is put right; the whole run then stands where the earliest
+            # of them stood, or at the end when none was scripted.
+            at, run = [None], []
+
+            def take(zone, event):
+                found = next((i for i, x in enumerate(entry["scenes"]) if not x.get("either")
+                              and (x["zone"], x["event"]) == (zone, event)), None)
+                if found is None:
+                    return None
+                at[0] = found if at[0] is None else min(at[0], found)
+                return entry["scenes"].pop(found)
+
+            def unhome(zone, event):
+                """A scene the scripts put under another mission or quest, taken out of it: `rehome`."""
+                for other in storylines:
+                    for e in other["entries"]:
+                        if e is entry:
+                            continue
+                        for i, x in enumerate(e["scenes"]):
+                            if not x.get("either") and (x["zone"], x["event"]) == (zone, event):
+                                emptied.append(e)
+                                return e["scenes"].pop(i)
+                return None
+
             for s in scenes:
-                if (s["zone"], s["event"]) not in have:
-                    entry["scenes"].append(s)
+                if s.get("either"):   # the scripts list each way's scenes as if all were seen: into their ways
+                    for way in s["either"]:
+                        way["scenes"] = [take(sub["zone"], sub["event"]) or sub for sub in way["scenes"]]
+                        for sub in way["scenes"]:
+                            sub.pop("rehome", None)
+                    first = s["either"][0]["scenes"][0]
+                    s["zone"], s["event"], s["variants"] = first["zone"], first["event"], first["variants"]
+                    run.append(s)
                     added += 1
+                else:
+                    scripted = take(s["zone"], s["event"])
+                    if scripted is None and s.pop("rehome", False):
+                        # the scripts have it under the wrong mission or quest: it comes here with what they say
+                        # of it (the place of its NPC), under the file's label; a note on its old home stays there
+                        moved = unhome(s["zone"], s["event"])
+                        if moved:
+                            s["pos"] = moved["pos"]
+                            s["label"] = s["label"] or moved["label"]
+                            if not s["ask"]:
+                                s["variants"] = [dict(v, label="") for v in moved["variants"]]
+                    s.pop("rehome", None)
+                    run.append(scripted or s)
+                    added += scripted is None
+            where = len(entry["scenes"]) if at[0] is None else at[0]
+            entry["scenes"][where:where] = run
         if any(story_order(e["name"])[0] == 0 for e in line["entries"]):   # stable: unnumbered ones keep their order
             line["entries"].sort(key=lambda e: story_order(e["name"])[:2])
+    for line in storylines:   # an entry whose only scene was rehomed is gone
+        line["entries"] = [e for e in line["entries"] if e["scenes"] or not any(e is x for x in emptied)]
     return added
 
 
-def build(lsb, extra=None):
+def computed(scene):
+    """True when the scripts start the scene with a value they work out (an `args` text), not a fixed number."""
+    return any(v.get("args") for v in scene["variants"])
+
+
+def split_top(text):
+    """A call's argument text at its top-level commas: "a, f(b, c), {d, e}" -> ["a", "f(b, c)", "{d, e}"]."""
+    out, depth, at = [], 0, 0
+    for i, ch in enumerate(text):
+        depth += ch in "({[" 
+        depth -= ch in ")}]"
+        if ch == "," and depth == 0:
+            out.append(text[at:i].strip())
+            at = i + 1
+    return out + [text[at:].strip()] if text.strip() else out
+
+
+def worked_out(args):
+    """{parameter (from 0): the script's own expression} for the values a call works out, from its text: either
+    `{[7] = isLionGhost }` or `0, 0, rank6, isLionGhost`. A plain number is fixed, not worked out."""
+    text = (args or "").strip()
+    out = {}
+    if text.startswith("{") and text.endswith("}"):
+        for part in split_top(text[1:-1]):
+            m = re.match(r"\[\s*(\d+)\s*\]\s*=\s*(.+)$", part, re.S)
+            if m and not re.fullmatch(r"-?\d+", m.group(2).strip()):
+                out[int(m.group(1))] = " ".join(m.group(2).split())
+    else:
+        for n, part in enumerate(split_top(text)[:8]):
+            if part and not re.fullmatch(r"-?(\d+|0[xX][0-9a-fA-F]+)", part):
+                out[n] = " ".join(part.split())
+    return out
+
+
+OPTION_LIMIT = 8
+
+
+def apply_options(scenes, options):
+    """Where the scripts start a scene with a value they work out, and the event's own code says that value
+    changes what is said (data/event-options.json, made by vana-client-spoken's tools/event_options.py from the
+    game's files: {"zone:event": {"params": [{param, values: [{value, says}]}]}}), the scene asks. It gets
+    `asks`, one question a worked-out parameter ({index, name: the script's expression, values: [{value,
+    label}]}), and its variants become every combination of the answers, on top of the numbers the script
+    fixes. A parameter the event tests but the script never varies is not asked about. A scene the hand-kept
+    file already gave options keeps them. Returns how many scenes took options."""
+    n = 0
+    for top in scenes:
+        for s in plain_scenes(top):
+            found = (options.get(f"{s['zone']}:{s['event']}") or {}).get("params")
+            start = next((v for v in s["variants"] if v.get("args")), None)
+            if not found or start is None or s.get("ask"):
+                continue
+            names = worked_out(start["args"])
+            asks = [{"index": p["param"], "name": names[p["param"]],
+                     "values": [{"value": v["value"], "label": str(v["value"]) + (f': "{v["says"]}"' if v["says"] else "")}
+                                for v in p["values"]]}
+                    for p in found if p["param"] in names]
+            if not asks:
+                continue
+            base = (list(start["params"]) + [0] * 8)[:8]
+            variants = []
+            for combo in itertools.islice(itertools.product(*(a["values"] for a in asks)), OPTION_LIMIT):
+                row = list(base)
+                for a, v in zip(asks, combo):
+                    row[a["index"]] = v["value"]
+                while row and row[-1] == 0:
+                    row.pop()
+                variants.append({"params": row, "text_table": start["text_table"], "args": None,
+                                 "label": "; ".join(f'{a["name"]} = {v["label"]}' for a, v in zip(asks, combo))})
+            s["variants"], s["ask"], s["asks"], s["base"] = variants, True, asks, base
+            n += 1
+    return n
+
+
+def build(lsb, extra=None, options=None):
     zones, zone_keys = load_zones(lsb)
     enums = load_enums(lsb)
     places = load_places(lsb, zones)
@@ -649,6 +793,7 @@ def build(lsb, extra=None):
     storylines = [s for s in storylines if s]
     stats["extra"] = merge_extra(storylines, extra or {})
     storylines = [s for s in storylines if s["entries"]]
+    stats["options"] = apply_options([x for s in storylines for e in s["entries"] for x in e["scenes"]], options or {})
 
     zone_names, by_zone = {}, {}
     zdir = os.path.join(scripts, "zones")
@@ -664,11 +809,13 @@ def build(lsb, extra=None):
                 if fname.endswith(".lua"):
                     who = None if fname in ("Zone.lua", "IDs.lua", "DefaultActions.lua") else fname[:-4]
                     found += scan_file(os.path.join(root, fname), fixed_zone=zid, who=who)
-        for s in group(found):
+        own = group(found)
+        stats["options"] = stats.get("options", 0) + apply_options(own, options or {})
+        for s in own:
             by_zone.setdefault(zid, []).append({**s, "source": ""})
     for line in storylines:
         for e in line["entries"]:
-            for s in e["scenes"]:
+            for s in (x for top in e["scenes"] for x in plain_scenes(top)):
                 for z in s.get("zones") or [s["zone"]]:   # a scene that plays in several zones is in each one's list
                     zone_names.setdefault(z, pretty(zone_keys.get(z, str(z))).title())
                     by_zone.setdefault(z, []).append({**s, "zone": z, "zones": None,
@@ -678,7 +825,7 @@ def build(lsb, extra=None):
 
     stats["storylines"] = len(storylines)
     stats["entries"] = sum(len(s["entries"]) for s in storylines)
-    stats["scenes"] = sum(len(e["scenes"]) for s in storylines for e in s["entries"])
+    stats["scenes"] = sum(len(plain_scenes(x)) for s in storylines for e in s["entries"] for x in e["scenes"])
     stats["zones"] = len(by_zone)
     stats["zone_scenes"] = sum(len(r) for r in by_zone.values())
     stats["placed"] = sum(1 for r in by_zone.values() for s in r if s["pos"])
@@ -692,6 +839,13 @@ def lua_str(s):
     return '"' + "".join(c if " " <= c else " " for c in s) + '"'
 
 
+def plain_scenes(scene):
+    """The scenes that play: the scene itself, or every scene of every way of an `either`."""
+    if scene.get("either"):
+        return [x for way in scene["either"] for x in way["scenes"]]
+    return [scene]
+
+
 def lua_scene(s, extra=""):
     variants = []
     for v in s["variants"]:
@@ -703,8 +857,19 @@ def lua_scene(s, extra=""):
         if v["label"]:
             parts.append("label=" + lua_str(v["label"]))
         variants.append("{" + ",".join(parts) + "}")
+    if s.get("choice"):
+        extra += "choice=" + lua_str(s["choice"]) + ","
+    if s.get("either"):
+        extra += "either={" + ",".join(
+            "{label=" + lua_str(w["label"]) + ",scenes={" + ",".join(lua_scene(x) for x in w["scenes"]) + "}}"
+            for w in s["either"]) + "},"
     if s.get("ask"):
         extra += "ask=true,"
+    if s.get("asks"):   # one question a worked-out parameter, for a queue that remembers the answer by its name
+        extra += "base={" + ",".join(str(v) for v in s["base"]) + "},asks={" + ",".join(
+            "{index=" + str(a["index"]) + ",name=" + lua_str(a["name"]) + ",values={" + ",".join(
+                "{value=" + str(v["value"]) + ",label=" + lua_str(v["label"]) + "}" for v in a["values"]) + "}}"
+            for a in s["asks"]) + "},"
     if s.get("zones"):
         extra += "zones={" + ",".join(str(z) for z in s["zones"]) + "},"
     if s.get("pos"):
@@ -742,13 +907,26 @@ def main():
     ap.add_argument("--lsb", required=True, help="the LandSandBoat clone")
     ap.add_argument("--out", required=True, help="the Lua file to write")
     ap.add_argument("--extra", help="extra-scenes.json: hand-kept scenes the scripts do not name")
+    ap.add_argument("--options", help="event-options.json: which start values change what a scene says")
+    ap.add_argument("--computed", help="write here, ZONE:EVENT a line, the scenes the scripts start with a value "
+                                       "they work out: what to ask event_options.py about")
     a = ap.parse_args()
     if not os.path.isdir(os.path.join(a.lsb, "scripts", "zones")):
         sys.exit(f"{a.lsb} is not a LandSandBoat clone (no scripts/zones): make lsb-up clones one")
+    options = {}
+    if a.options and os.path.exists(a.options):
+        with open(a.options, encoding="utf-8") as f:
+            options = json.load(f)
     try:
-        cat, stats = build(a.lsb, load_extra(a.extra))
+        cat, stats = build(a.lsb, load_extra(a.extra), options)
     except ValueError as e:
         sys.exit(str(e))
+    if a.computed:
+        every = [x for s in cat["storylines"] for e in s["entries"] for top in e["scenes"] for x in plain_scenes(top)]
+        every += [x for rows in cat["by_zone"].values() for x in rows]
+        wanted = sorted({(x["zone"], x["event"]) for x in every if computed(x)})
+        with open(a.computed, "w", encoding="utf-8") as f:
+            f.write("".join(f"{z}:{e}\n" for z, e in wanted))
     env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
     r = subprocess.run(["git", "-C", a.lsb, "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True, env=env)
     text = to_lua(cat, r.stdout.strip() if r.returncode == 0 else "")
@@ -761,6 +939,8 @@ def main():
           f"scenes; {stats['zones']} zones with {stats['zone_scenes']} scenes, {stats['placed']} of them with the "
           f"place of the NPC that starts them ({len(text) // 1024} KB, "
           f"{stats['files']} files read)")
+    if stats.get("options"):
+        print(f"{stats['options']} scenes ask which option to play, from {a.options}")
     if stats["extra"]:
         print(f"{stats['extra']} scenes added from {a.extra}: ones the scripts do not name")
     print(f"left out: {stats['computed']} calls whose event id is not a number in the source, "

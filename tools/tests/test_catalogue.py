@@ -379,6 +379,86 @@ class ExtraTest(unittest.TestCase):
         cat.merge_extra(quests, self.extra({"quests/adoulin": [{"name": "Beta", "scenes": [{"zone": 1, "event": 2}]}]}))
         self.assertEqual([e["name"] for e in quests[0]["entries"]], ["Zeta", "Alpha", "Beta"], "unnumbered: at the end")
 
+    def test_either_gathers_the_scripted_scenes_into_its_ways(self):
+        def scripted(zone, event, label):
+            return {"zone": zone, "zones": None, "event": event, "label": label, "pos": [1, 2, 3, 4], "ask": False,
+                    "variants": [{"params": [7], "text_table": None, "args": None, "label": ""}]}
+        lines = [{"id": "rov", "name": "R", "kind": "mission", "entries": [{"name": "1-4 Set Free", "file": "f", "scenes": [
+            scripted(248, 9, "before"), scripted(248, 178, "Abelard, onTrade"), scripted(249, 370, "Ekokoko, onTrade"),
+            scripted(248, 181, "Abelard, onTrigger"), scripted(249, 373, "Ekokoko, onTrigger"), scripted(250, 1, "after")]}]}]
+        extra = self.extra({"missions/rov": [{"name": "1-4 Set Free", "scenes": [{"label": "The trade", "choice": "town", "either": [
+            {"label": "Selbina", "scenes": [{"zone": 248, "event": 178}, {"zone": 248, "event": 181}]},
+            {"label": "Mhaura", "scenes": [{"zone": 249, "event": 370}, {"zone": 249, "event": 373},
+                                           {"zone": 249, "event": 999, "label": "by hand"}]}]}]}]})
+        cat.merge_extra(lines, extra)
+        scenes = lines[0]["entries"][0]["scenes"]
+        self.assertEqual([s["label"] for s in scenes], ["before", "The trade", "after"], "one scene where the first stood")
+        group = scenes[1]
+        self.assertEqual((group["zone"], group["event"]), (248, 178))
+        self.assertEqual([[(x["event"], x["label"], x["pos"]) for x in w["scenes"]] for w in group["either"]], [
+            [(178, "Abelard, onTrade", [1, 2, 3, 4]), (181, "Abelard, onTrigger", [1, 2, 3, 4])],
+            [(370, "Ekokoko, onTrade", [1, 2, 3, 4]), (373, "Ekokoko, onTrigger", [1, 2, 3, 4]), (999, "by hand", None)]],
+            "as the scripts give them; one the scripts lack as the file gives it")
+        self.assertEqual([s["event"] for s in cat.plain_scenes(group)], [178, 181, 370, 373, 999])
+        text = cat.to_lua({"storylines": lines, "zones": {}, "by_zone": {}}, "abc")
+        self.assertIn('label="The trade",choice="town",either={{label="Selbina",scenes={{zone=248,event=178,label="Abelard, onTrade",', text)
+        luac = shutil.which("luac")
+        if luac:
+            path = os.path.join(self.dir, "c.lua")
+            write(path, text)
+            self.assertEqual(subprocess.run([luac, "-p", path]).returncode, 0)
+        with self.assertRaises(ValueError):
+            self.extra({"missions/rov": [{"name": "x", "scenes": [{"either": [{"label": "one", "scenes": [{"zone": 1, "event": 2}]}]}]}]})
+
+    def test_naming_scripted_scenes_puts_them_in_the_files_order(self):
+        def scripted(event):
+            return {"zone": 252, "zones": None, "event": event, "label": f"scripted {event}", "pos": [1, 2, 3, 4],
+                    "ask": False, "variants": []}
+        lines = [{"id": "rov", "name": "R", "kind": "mission", "entries": [{"name": "1-5 The Beginning", "file": "f",
+                  "scenes": [scripted(1), scripted(276), scripted(281), scripted(9)]}]}]
+        added = cat.merge_extra(lines, self.extra({"missions/rov": [{"name": "1-5 The Beginning", "scenes": [
+            {"zone": 252, "event": 281}, {"zone": 252, "event": 276}, {"zone": 252, "event": 300, "label": "new"}]}]}))
+        scenes = lines[0]["entries"][0]["scenes"]
+        self.assertEqual([(s["event"], s["label"]) for s in scenes], [
+            (1, "scripted 1"), (281, "scripted 281"), (276, "scripted 276"), (300, "new"), (9, "scripted 9")],
+            "the named ones in the file's order where the earliest stood, as the scripts give them; the rest stay")
+        self.assertEqual(added, 1, "only the one the scripts lack is new")
+
+    def test_a_scene_started_with_a_worked_out_value_asks_about_it(self):
+        def scene(event, args, ask=False, params=()):
+            return {"zone": 108, "zones": None, "event": event, "label": "x", "pos": None, "ask": ask,
+                    "variants": [{"params": list(params), "text_table": 0 if event == 3 else None, "args": args, "label": ""}]}
+        worked, fixed, by_hand = scene(3, "{[7] = isLionGhost }"), scene(4, None), scene(5, "a", ask=True)
+        way = scene(6, "9, 0, 0, 0, 0, 0, rank6, isLionGhost", params=[9])
+        unvaried = scene(7, "{[2] = somethingElse }")
+        group = {"zone": 108, "event": 6, "label": "g", "variants": [], "either": [{"label": "w", "scenes": [way]}]}
+        found = {"params": [{"param": 6, "values": [{"value": 1, "says": "Why am I here?"}, {"value": 0, "says": ""}]},
+                            {"param": 7, "values": [{"value": 1, "says": "Our world."}, {"value": 0, "says": "Not everyone."}]}]}
+        options = {f"108:{n}": found for n in (3, 4, 5, 6, 7)}
+        self.assertEqual(cat.apply_options([worked, fixed, by_hand, group, unvaried], options), 2)
+        self.assertEqual(worked["asks"], [{"index": 7, "name": "isLionGhost", "values": [
+            {"value": 1, "label": '1: "Our world."'}, {"value": 0, "label": '0: "Not everyone."'}]}],
+            "only the parameter the script works out: the event also tests the seventh, which the script never sets")
+        self.assertEqual(worked["variants"], [
+            {"params": [0, 0, 0, 0, 0, 0, 0, 1], "text_table": 0, "args": None, "label": 'isLionGhost = 1: "Our world."'},
+            {"params": [], "text_table": 0, "args": None, "label": 'isLionGhost = 0: "Not everyone."'}])
+        self.assertEqual([a["name"] for a in way["asks"]], ["rank6", "isLionGhost"], "inside a way too; two questions")
+        self.assertEqual([v["params"] for v in way["variants"]],
+                         [[9, 0, 0, 0, 0, 0, 1, 1], [9, 0, 0, 0, 0, 0, 1], [9, 0, 0, 0, 0, 0, 0, 1], [9]],
+                         "every combination, on top of the number the script fixes")
+        self.assertFalse(fixed["ask"], "a scene the scripts start with fixed values is left as they start it")
+        self.assertEqual(by_hand["variants"][0]["args"], "a", "options given by hand are kept")
+        self.assertFalse(unvaried["ask"], "a worked-out value the event does not test changes nothing: not asked")
+        text = cat.lua_scene(worked)
+        self.assertIn('ask=true,base={0,0,0,0,0,0,0,0},asks={{index=7,name="isLionGhost",values={{value=1,label="1: \\"Our world.\\""},', text)
+
+    def test_the_values_a_call_works_out(self):
+        self.assertEqual(cat.worked_out("{[7] = isLionGhost }"), {7: "isLionGhost"})
+        self.assertEqual(cat.worked_out("{[0] = param0,[1] = 3, text_table = 0 }"), {0: "param0"})
+        self.assertEqual(cat.worked_out("0, 0, 0, 0, 0, 0, player:hasJob(0) and 1 or 0"), {6: "player:hasJob(0) and 1 or 0"})
+        self.assertEqual(cat.worked_out("player:getZoneID(), 0, f(a, b), 0x10"), {0: "player:getZoneID()", 2: "f(a, b)"})
+        self.assertEqual(cat.worked_out(None), {})
+
     def test_what_is_wrong_in_the_file_is_said(self):
         for bad, why in (({"rov": []}, "is not missions/<folder> or quests/<area>"),
                          ({"missions/rov": [{"name": "x", "scenes": [{"zone": "261", "event": 34}]}]}, "as numbers"),
@@ -390,6 +470,13 @@ class ExtraTest(unittest.TestCase):
 
     def test_the_repos_own_file_is_well_formed(self):
         extra = cat.load_extra(os.path.join(HERE, "..", "..", "extra-scenes.json"))
+        self.assertEqual([name for name, _ in extra["rov"]],
+                         ["1-1 Rhapsodies of Vana'diel", "1-2 Resonance", "1-3 Emissary from the Seas", "1-4 Set Free",
+                          "1-5 The Beginning", "1-7 The Path Untraveled", "1-11 A Land After Time",
+                          "1-12 Fate's Call", "2-7 Ever Forward", "3-4 The Crucible"])
+        ways = extra["rov"][3][1][0]["either"]
+        self.assertEqual([(w["label"], [(s["zone"], s["event"]) for s in w["scenes"]]) for w in ways],
+                         [("Selbina: Abelard", [(248, 178), (248, 181)]), ("Mhaura: Ekokoko", [(249, 370), (249, 373)])])
         scenes = [s for name, scenes in extra["rov"] if name == "3-4 The Crucible" for s in scenes]
         self.assertEqual([(s["event"], s["zones"] and len(s["zones"])) for s in scenes], [(30044, 10), (34, None)])
         self.assertNotIn(30045, [s["event"] for s in scenes])

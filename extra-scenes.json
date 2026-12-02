@@ -11,6 +11,17 @@
   "label saying what it gives; the browser asks which before it plays (and which zone, when there are several).",
   "copies: other events that are this scene again, each with event, zones and a note saying how it differs.",
   "The browser lists the scene only, never its copies; the pipeline reads the copies too, for where a line is from.",
+  "In place of a scene, either: ways through this part of the story of which a player sees one (Selbina or",
+  "Mhaura), each with a label and its scenes in order. Scenes the scripts already list are named by zone and",
+  "event alone and keep what the scripts say of them. The browser asks which way, in a queue too. Give the",
+  "eithers of one decision the same `choice` name and their ways the same order: asked once, a queue keeps to it.",
+  "An entry's scenes are in the order they play. Naming a scene the scripts already list (zone and event) puts",
+  "it in that order: the scripts' own order is the order of their file, which is not always the story's.",
+  "Options need writing here only for a scene the scripts do not list. For one they start with a value they",
+  "work out, make catalogue reads the options from the event's own code.",
+  "rehome (true) on a scene: the scripts list it under another mission or quest, wrongly; it is taken out of",
+  "there and listed here instead, in the browser and in the pipeline's storylines. A storyline need not be",
+  "one of LandSandBoat's folders: quests/voidwatch is ours.",
   "An entry may carry a note too."
  ],
  "storylines": {
@@ -50,6 +61,266 @@
        }
       ],
       "note": "It sends an event update (option 0) and waits for the answer; then the prompt is shown only when the fourth parameter is 0. LandSandBoat starts it with no parameters and does not answer the update, so the parameters it was started with stand. The second option is read from the event's code and has not been played."
+     }
+    ]
+   },
+   {
+    "name": "1-2 Resonance",
+    "note": "The player zones into Selbina or Mhaura in 1-2 and is on that town's path until 1-4 ends: LandSandBoat's scripts keep it in the mission status (1 Selbina, 2 Mhaura). The scenes differ in who speaks and what is said, so a pack needs both. From the user, 2026-12-02 (1-2), and the scripts (1-3, 1-4).",
+    "scenes": [
+     {
+      "label": "Arriving in Selbina or in Mhaura",
+      "choice": "rov-selbina-or-mhaura",
+      "either": [
+       {
+        "label": "Selbina: Esteban",
+        "scenes": [
+         {
+          "zone": 248,
+          "event": 176
+         }
+        ]
+       },
+       {
+        "label": "Mhaura: Marilionne",
+        "scenes": [
+         {
+          "zone": 249,
+          "event": 368
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "1-3 Emissary from the Seas",
+    "note": "The player zones into Selbina or Mhaura in 1-2 and is on that town's path until 1-4 ends: LandSandBoat's scripts keep it in the mission status (1 Selbina, 2 Mhaura). The scenes differ in who speaks and what is said, so a pack needs both. From the user, 2026-12-02 (1-2), and the scripts (1-3, 1-4).",
+    "scenes": [
+     {
+      "label": "The town's leader, on the path 1-2 chose",
+      "choice": "rov-selbina-or-mhaura",
+      "either": [
+       {
+        "label": "Selbina: Naillina",
+        "scenes": [
+         {
+          "zone": 248,
+          "event": 14
+         }
+        ]
+       },
+       {
+        "label": "Mhaura: Numi Adaligo",
+        "scenes": [
+         {
+          "zone": 249,
+          "event": 50
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "1-4 Set Free",
+    "note": "The player zones into Selbina or Mhaura in 1-2 and is on that town's path until 1-4 ends: LandSandBoat's scripts keep it in the mission status (1 Selbina, 2 Mhaura). The scenes differ in who speaks and what is said, so a pack needs both. From the user, 2026-12-02 (1-2), and the scripts (1-3, 1-4).",
+    "scenes": [
+     {
+      "label": "The trade and what follows, on the path 1-2 chose",
+      "choice": "rov-selbina-or-mhaura",
+      "either": [
+       {
+        "label": "Selbina: Abelard",
+        "scenes": [
+         {
+          "zone": 248,
+          "event": 178
+         },
+         {
+          "zone": 248,
+          "event": 181
+         }
+        ]
+       },
+       {
+        "label": "Mhaura: Ekokoko",
+        "scenes": [
+         {
+          "zone": 249,
+          "event": 370
+         },
+         {
+          "zone": 249,
+          "event": 373
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "1-5 The Beginning",
+    "note": "The first scene is on the path 1-2 chose: LandSandBoat's script gives Pacomart's to mission status 1 (Selbina) and Tonasav's to 2 (Mhaura). Then Norg: Heillal (281), then the door (276), whose end completes the mission; the script's file lists those two the other way round. From the user, 2026-12-02.",
+    "scenes": [
+     {
+      "label": "Setting out for Norg, on the path 1-2 chose",
+      "choice": "rov-selbina-or-mhaura",
+      "either": [
+       {
+        "label": "Selbina: Pacomart",
+        "scenes": [
+         {
+          "zone": 248,
+          "event": 179
+         }
+        ]
+       },
+       {
+        "label": "Mhaura: Tonasav",
+        "scenes": [
+         {
+          "zone": 249,
+          "event": 371
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "zone": 252,
+      "event": 281
+     },
+     {
+      "zone": 252,
+      "event": 276
+     }
+    ]
+   },
+   {
+    "name": "1-7 The Path Untraveled",
+    "note": "One scene, Lion at a shattered telepoint, with the same lines at all three; the player sees it at whichever they go to, and its end completes the mission. From the user, 2026-12-02. Its seventh and eighth parameters change some of Lion's lines (LandSandBoat passes the eighth, isLionGhost: 1 once The Celestial Nexus is done); the browser's options for them come from the event's code (make catalogue), not from this file.",
+    "scenes": [
+     {
+      "label": "Lion at a shattered telepoint",
+      "choice": "rov-shattered-telepoint",
+      "either": [
+       {
+        "label": "Konschtat Highlands",
+        "scenes": [
+         {
+          "zone": 108,
+          "event": 3
+         }
+        ]
+       },
+       {
+        "label": "La Theine Plateau",
+        "scenes": [
+         {
+          "zone": 102,
+          "event": 14
+         }
+        ]
+       },
+       {
+        "label": "Tahrongi Canyon",
+        "scenes": [
+         {
+          "zone": 117,
+          "event": 41
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "1-11 A Land After Time",
+    "note": "One scene (Lion, Iroha and Zeid) at a shattered telepoint, with the same lines at all three; the player sees it at whichever they go to, and its end completes the mission. From the user, 2026-12-02. It shares its choice with 1-7 only so that a queue asks for the telepoint once: in the game the two are chosen separately.",
+    "scenes": [
+     {
+      "label": "Lion, Iroha and Zeid at a shattered telepoint",
+      "choice": "rov-shattered-telepoint",
+      "either": [
+       {
+        "label": "Konschtat Highlands",
+        "scenes": [
+         {
+          "zone": 108,
+          "event": 4
+         }
+        ]
+       },
+       {
+        "label": "La Theine Plateau",
+        "scenes": [
+         {
+          "zone": 102,
+          "event": 15
+         }
+        ]
+       },
+       {
+        "label": "Tahrongi Canyon",
+        "scenes": [
+         {
+          "zone": 117,
+          "event": 42
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "1-12 Fate's Call",
+    "note": "LandSandBoat scripts this (missions/rov/1_12_Fates_Call.lua: 30036 on zoning into these ten zones, once the player's nation rank is over 5 or its Shadow Lord mission is far enough on), but gives it its zones in a loop, which neither reader follows. Named by the user, 2026-12-02.",
+    "scenes": [
+     {
+      "event": 30036,
+      "zones": [
+       230,
+       231,
+       232,
+       234,
+       235,
+       236,
+       238,
+       239,
+       240,
+       241
+      ],
+      "label": "Iroha: the orb, and the first gate passed",
+      "note": "Iroha alone, eight lines, the same in every zone; no branches and no parameters read."
+     }
+    ]
+   },
+   {
+    "name": "2-7 Ever Forward",
+    "note": "The mission's second scene. LandSandBoat scripts it (missions/rov/2_07_Ever_Forward.lua: 30039 on zoning into these ten zones, once Treasures of Aht Urhgan is at Royal Puppeteer or later) with its zones in a loop, like 1-1 and 1-12; its first scene, in Aht Urhgan Whitegate, is read from the script.",
+    "scenes": [
+     {
+      "event": 30039,
+      "zones": [
+       230,
+       231,
+       232,
+       234,
+       235,
+       236,
+       238,
+       239,
+       240,
+       241
+      ],
+      "label": "Iroha: the third gate, and she cannot stay",
+      "note": "Iroha alone, nine lines, the same in every zone; no branches and no parameters read."
      }
     ]
    },
@@ -104,6 +375,25 @@
       "zone": 261,
       "event": 34,
       "label": "Iroha and Balamor"
+     }
+    ]
+   }
+  ],
+  "quests/voidwatch": [
+   {
+    "name": "Norg: Gilgamesh sends you to the Near East",
+    "note": "Not a quest's name: LandSandBoat scripts no Voidwatch, and which stage this is has not been looked up. Event 262 is Gilgamesh on the Voidwalker threat reaching the Near East; 263 is two of its lines again (strings 11382 and 11386 of the same run), what he says when spoken to afterwards. Their neighbours are Voidwatch too and are not listed yet: 258 to 261 (Kieran, the airborne palace) and 264 (the Atmacite Refiner). LandSandBoat gives 263 to Gilgamesh during Rhapsodies 1-7 with the comment 'This might not be accessible'; the user saw it does not belong there, 2026-12-02. What starts either event is not known.",
+    "scenes": [
+     {
+      "zone": 252,
+      "event": 262,
+      "label": "Gilgamesh: the Voidwalker threat reaches the Near East"
+     },
+     {
+      "zone": 252,
+      "event": 263,
+      "rehome": true,
+      "label": "Gilgamesh, spoken to again: two lines of that scene"
      }
     ]
    }
