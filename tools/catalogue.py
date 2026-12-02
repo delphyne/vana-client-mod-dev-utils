@@ -489,6 +489,14 @@ def pretty(stem):
     return re.sub(r"\s+", " ", stem.replace("_", " ")).strip()
 
 
+def story_order(name):
+    """Where an entry sits in its storyline, from its name: "1-7 Meeting of the Minds" by its numbers, one with
+    none after those, by name. The same order entry_title gives a script."""
+    m = re.match(r"(\d+(?:-\d+)*)\s+(.*)$", name)
+    nums = [int(n) for n in m.group(1).split("-")] if m else []
+    return (0 if nums else 1, nums, (m.group(2) if m else name).lower())
+
+
 def entry_title(stem, src):
     """("1-7 Meeting of the Minds", sort key) from `1_7_Meeting_of_the_Minds` and the file's header comment."""
     m = re.match(r"((?:\d+_)+)(.*)$", stem)
@@ -573,7 +581,8 @@ def load_extra(path):
 
 def merge_extra(storylines, extra, file="extra-scenes.json"):
     """Add the hand-kept scenes: to the entry of the same name when the scripts have one (a scene it already has
-    is left as the scripts give it), else as a new entry after the scripted ones; a storyline the scripts lack is
+    is left as the scripts give it), else as a new entry, put where its number says in a storyline that numbers
+    its entries (1-1 before 1-2) and after the scripted ones in one that does not; a storyline the scripts lack is
     added at the end. Returns how many scenes were added."""
     added = 0
     for sid, rows in extra.items():
@@ -593,6 +602,8 @@ def merge_extra(storylines, extra, file="extra-scenes.json"):
                 if (s["zone"], s["event"]) not in have:
                     entry["scenes"].append(s)
                     added += 1
+        if any(story_order(e["name"])[0] == 0 for e in line["entries"]):   # stable: unnumbered ones keep their order
+            line["entries"].sort(key=lambda e: story_order(e["name"])[:2])
     return added
 
 

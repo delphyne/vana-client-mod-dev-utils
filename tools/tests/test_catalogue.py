@@ -365,6 +365,20 @@ class ExtraTest(unittest.TestCase):
                       'variants={{params={0},label="answer 0"},{params={1},label="answer 1"}}}', text)
         self.assertLess(text.index("event=30044"), text.index("event=34,"), "in the order they play")
 
+    def test_a_numbered_entry_goes_where_its_number_says(self):
+        def line(names):
+            return [{"id": "rov", "name": "R", "kind": "mission",
+                     "entries": [{"name": n, "file": "f", "scenes": []} for n in names]}]
+        lines = line(["1-2 Resonance", "1-10 Later", "2-25 Wisdom"])
+        cat.merge_extra(lines, self.extra({"missions/rov": [
+            {"name": "3-4 The Crucible", "scenes": [{"zone": 261, "event": 34}]},
+            {"name": "1-1 Rhapsodies", "scenes": [{"zone": 230, "event": 30035}]}]}))
+        self.assertEqual([e["name"] for e in lines[0]["entries"]],
+                         ["1-1 Rhapsodies", "1-2 Resonance", "1-10 Later", "2-25 Wisdom", "3-4 The Crucible"])
+        quests = [dict(line(["Zeta", "Alpha"])[0], id="quests-adoulin")]
+        cat.merge_extra(quests, self.extra({"quests/adoulin": [{"name": "Beta", "scenes": [{"zone": 1, "event": 2}]}]}))
+        self.assertEqual([e["name"] for e in quests[0]["entries"]], ["Zeta", "Alpha", "Beta"], "unnumbered: at the end")
+
     def test_what_is_wrong_in_the_file_is_said(self):
         for bad, why in (({"rov": []}, "is not missions/<folder> or quests/<area>"),
                          ({"missions/rov": [{"name": "x", "scenes": [{"zone": "261", "event": 34}]}]}, "as numbers"),
@@ -379,6 +393,10 @@ class ExtraTest(unittest.TestCase):
         scenes = [s for name, scenes in extra["rov"] if name == "3-4 The Crucible" for s in scenes]
         self.assertEqual([(s["event"], s["zones"] and len(s["zones"])) for s in scenes], [(30044, 10), (34, None)])
         self.assertNotIn(30045, [s["event"] for s in scenes])
+        self.assertEqual(extra["rov"][0][0], "1-1 Rhapsodies of Vana'diel")
+        first = extra["rov"][0][1][0]
+        self.assertEqual((first["event"], len(first["zones"]), first["ask"], [v["params"] for v in first["variants"]]),
+                         (30035, 10, True, [[], [0, 0, 0, 1]]))
 
 
 if __name__ == "__main__":

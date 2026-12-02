@@ -16,6 +16,44 @@
  "storylines": {
   "missions/rov": [
    {
+    "name": "1-1 Rhapsodies of Vana'diel",
+    "note": "LandSandBoat scripts this (missions/rov/1_01_Rhapsodies_of_Vanadiel.lua: 30035 on zoning into these ten zones), but gives it its zones in a loop, which neither reader follows. The Tales' Beginning in each of the zones (events 3634, 3001, 831, 689, 693, 478, 1175, 577, 939, 986 in zone order) is not a scene of this mission: it is a menu of every postponed storyline, system text only, and whatever it starts is started by the server.",
+    "scenes": [
+     {
+      "event": 30035,
+      "zones": [
+       230,
+       231,
+       232,
+       234,
+       235,
+       236,
+       238,
+       239,
+       240,
+       241
+      ],
+      "label": "Start Rhapsodies of Vana'diel? Then Iroha arrives in the year 898",
+      "options": [
+       {
+        "params": [],
+        "label": "with the prompt (Yes plays the cutscene, Maybe later ends it)"
+       },
+       {
+        "params": [
+         0,
+         0,
+         0,
+         1
+        ],
+        "label": "straight to the cutscene, no prompt"
+       }
+      ],
+      "note": "It sends an event update (option 0) and waits for the answer; then the prompt is shown only when the fourth parameter is 0. LandSandBoat starts it with no parameters and does not answer the update, so the parameters it was started with stand. The second option is read from the event's code and has not been played."
+     }
+    ]
+   },
+   {
     "name": "3-4 The Crucible",
     "note": "Named by the user, 2026-12-02; LandSandBoat's Rhapsodies scripts end at 2-25. What starts 30044 rather than 30045, and what the server's answer means, are not known: a retail capture of the scene starting would say.",
     "scenes": [
