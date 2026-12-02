@@ -133,19 +133,21 @@ def make_profile(a):
         shutil.copytree(src, mod_data)
         print(f"profile: copied the mod settings from {src}")
 
-    # The cutscene browser (//cs) says the GM commands itself, which needs the actions permission. It is given in
-    # the profile only: the player's own grants are theirs to give.
+    # The cutscene browser (//cs) says the GM commands itself, which needs the actions permission, and ends the
+    # server's own zone-in events with the event-end packet, which needs packets.write. They are given in the
+    # profile only: the player's own grants are theirs to give.
     grants_path = os.path.join(mod_data, "grants.json")
     grants = {}
     if os.path.isfile(grants_path):
         with open(grants_path) as f:
             grants = json.load(f)
-    if "actions" not in grants.get(MOD, []):
-        grants[MOD] = sorted(set(grants.get(MOD, [])) | {"actions"})
+    wanted = {"actions", "packets.write"}
+    if not wanted <= set(grants.get(MOD, [])):
+        grants[MOD] = sorted(set(grants.get(MOD, [])) | wanted)
         os.makedirs(mod_data, exist_ok=True)
         with open(grants_path, "w") as f:
             json.dump(grants, f, indent=2)
-        print(f"profile: gave {MOD} the actions permission (for //cs)")
+        print(f"profile: gave {MOD} the actions and packets.write permissions (for //cs)")
 
     creds = os.path.join(a.dir, "account.json")
     with open(os.open(creds, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:

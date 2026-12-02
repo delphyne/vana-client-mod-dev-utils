@@ -1,9 +1,9 @@
 id = "mod-dev-utils"
 name = "Mod Dev Utils"
-version = "1.4.0"
+version = "1.5.0"
 description = "Tools for writing mods: a screenshot of the whole game window with every visible UI element, an FPS counter, a log of what events (cutscenes, NPC talks) do, and a cutscene browser for a private server."
 authors = ["delphyne"]
-permissions = ["actions"]
+permissions = ["actions", "packets.write"]
 
 [settings.key]
 type = "key"

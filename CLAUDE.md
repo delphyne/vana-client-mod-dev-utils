@@ -66,6 +66,10 @@
   catalogue writes such a scene once in its entry (`zones={...}`, `ask=true`, a variant for each option) and in
   each of those zones' lists. The browser shows it as one short row ending `>` that opens a question page: which
   zone, then which option (`asks`, `ask_rows`; the page is `{ ask = scene, zone = chosen }` on the tab's path).
+  A new entry goes where its number says in a storyline that numbers its entries (`story_order`), else after the
+  scripted ones. **A script that gives an event its zones in a loop is not read** (the scan needs the zone as a
+  literal table key): Rhapsodies 1-1 is scripted that way (30035 on zone-in, ten zones), so it is in the file by
+  hand; other scripts written that way are missing too and nobody has counted them.
   Every page of the list is a table with its own columns (`VIEWS`: storylines, a line, a mission's scenes, zones,
   a zone's scenes, search, and the two questions), set with the rows by `ui.update` as the player clicks through;
   a row is `row_of(kind, cells, more)` and its `text` (the cells joined) is what typing narrows by. Cells are
@@ -81,6 +85,20 @@
   (Z2, work 0x1002). LandSandBoat has no script for it and answers with a release only (client log, 2026-12-02),
   so the parameter `!cs 30044 <n>` started it with stands: that is what its two options set. Option 0 was seen
   to play; **option 1 has not been tried**.
+- **The server's own events are ended, not watched** (the user, 2026-12-02: "i only ever want the scene i requested
+  to play"). A fresh character sets off every storyline's zone-in cutscene the first time it enters a zone (Seekers
+  of Adoulin 1-1 played before Rhapsodies 1-1 in Windurst Woods). `dismiss` in `cutscenes.lua` sends the event-end
+  packet the client sends when a scene finishes (c2s 0x05B mode 0; body `<I4I4I2I2I2I2`: entity, option, its index,
+  mode, zone, event, as the client's `event_end_body`), so LandSandBoat runs the script's `onEventFinish`, which
+  is where a scene is marked seen (`0x05b_eventend.cpp` checks only that we are in that event); then hands the
+  client the server's cancel (s2c 0x052, mode 2 with the event id in the next two bytes), which ends it on screen.
+  `!release` alone cancels without the finish handler, so the scene would come back on every visit. Our own
+  `!cs`, which the server kept and starts at once on what the other left, is stopped with `!release`, the zone is
+  loaded again (`reload`) and ours asked for afresh, up to `OWN_MAX` times. It needs `packets.write` (in
+  `mod.toml`; `tools/lsb-client.py` grants it in the cutscene profile with `actions`); without it the browser
+  falls back to waiting the scene out. The finish handler does whatever the script says: it may move a mission
+  on or give an item, which is fine on the throwaway character. **Written and tested against the stand-in server
+  only; not yet seen against LandSandBoat.**
 - `cutscenes.lua` (`require`d at the end of `init.lua`) is the cutscene browser, `//cs` (README, "The cutscene
   browser"). It loads the catalogue on the first `//cs`, not when the mod loads (14 ms and 7 MB in plain Lua). It
   asks for `actions` only, not `automation`: every play starts in a handler of the player's input (the typed `//cs`

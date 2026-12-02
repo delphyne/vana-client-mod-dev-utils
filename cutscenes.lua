@@ -29,6 +29,7 @@ local FOUND_MAX = 300 -- search results listed
 local ZONE_WAIT = 90 -- seconds for a !zone to land
 local SETTLE = 4 -- seconds in a new zone before !cs (the server drops a !cs sent as we arrive)
 local START_WAIT = 20 -- seconds for the event to begin after !cs
+local OWN_MAX = 6 -- events of the server's own ended in a row before giving up
 
 local function say(text)
   chat.add("cs: " .. text)
@@ -133,7 +134,7 @@ local function scene_rows(rows, scene, view, source)
     local under = {}
     if starts ~= "" then under[#under + 1] = "Starts with: " .. starts end
     if source and source ~= "" then under[#under + 1] = "From: " .. source end
-    return { ("%s %s: %s"):format(where, event, label), table.concat(under, "\n") }
+    return { title = ("%s %s: %s"):format(where, event, label), text = table.concat(under, "\n") } -- named fields
   end
   if asks(scene) then
     rows[#rows + 1] = row_of("ask", cells("choose >"), { scene = scene, hover = tip("") })
@@ -256,7 +257,12 @@ local function cs_line(p)
   return table.concat(words, " ")
 end
 
-events.on("event_start", function(id) run.started = id end)
+-- `run.own` is the event under way as the server named it, for ending one we did not ask for (dismiss).
+events.on("event_start", function(id, zone, actor)
+  run.started = id
+  run.own = { id = id, zone = zone, actor = actor }
+end)
+events.on("event_end", function() run.own = nil end)
 events.on("zone_change", function() run.zoned = run.zoned + 1 end)
 
 -- Where to stand for a scene an NPC starts: a step in front of it (its rotation is 0..255, 0 east, clockwise seen
@@ -294,6 +300,34 @@ local function reload()
   return true
 end
 
+-- Ends an event the server started by itself (a mission's zone-in cutscene, mostly) so that it never plays again:
+-- the event-end packet the client sends when a scene finishes (c2s 0x05B, mode 0: the entity, the option, its
+-- index, the mode, the zone, the event), which makes the server run the script's finish handler, where a scene is
+-- marked as seen; then the server's own cancel, handed to the client (s2c 0x052 mode 2 with the event's id), which
+-- ends the scene on screen. The handler does whatever the script says, not only mark it: it may move a mission on.
+-- Needs the packets.write permission; false (and a line saying so, once) without it, and the scene then plays out.
+local told_packets = false
+local function dismiss(gen)
+  local ev = run.own
+  if not (ev and game.event()) then return false end
+  local who = game.entity(ev.actor)
+  local ok, err = pcall(function()
+    packets.inject_out(0x05B, string.pack("<I4I4I2I2I2I2", ev.actor, 0, who and who.index or 0, 0, ev.zone, ev.id))
+    packets.inject_in(0x052, string.pack("<I4", 2 | (ev.id << 8)))
+  end)
+  if not ok then
+    if not told_packets then
+      told_packets = true
+      say(tostring(err))
+      say("to end the server's own events at once: /lua grant mod-dev-utils packets.write")
+    end
+    return false
+  end
+  say(("the server's own event %d: ended, and marked as seen"):format(ev.id))
+  wait_until(function() return run.gen ~= gen or not game.event() or (run.own and run.own.id ~= ev.id) end, 10)
+  return true
+end
+
 -- Waits while an event runs, and for the ones its ending starts (a server script may chain them). True when idle.
 local function wait_idle(gen)
   while true do
@@ -324,7 +358,14 @@ local function play_one(p, gen)
     end
     sleep(SETTLE)
     if run.gen ~= gen then return false, "stopped" end
-    if game.event() and not wait_idle(gen) then return false, "stopped" end -- the zone's own zone-in event
+    if game.event() then -- the zone's own zone-in event: end it and clear what it left, or let it play
+      if dismiss(gen) then
+        if not wait_idle(gen) then return false, "stopped" end
+        if not reload() then return false, "the zone did not load again after the server's own event" end
+      elseif not wait_idle(gen) then
+        return false, "stopped"
+      end
+    end
   end
   if p.pos then
     local x, y, z = stand(p.pos)
@@ -336,10 +377,13 @@ local function play_one(p, gen)
     end
   end
   -- A zone-in event of the server's own may still be loading when we get here (it begins up to 10 seconds after the
-  -- zone does, and game.event() is nil until then). The server keeps our !cs and starts it when that one ends, so:
-  -- send, and when another event begins first, wait for it and then for ours; ask once more if ours never comes.
+  -- zone does, and game.event() is nil until then). The server keeps our !cs and starts it when that one ends. So:
+  -- send, and when another event begins first, end it (dismiss). Ours then starts on whatever that one left on
+  -- screen, so it is stopped too, the zone is loaded again and ours is asked for afresh; coming back into the zone
+  -- may start the server's next one, which goes the same way. Without the permission to end it, wait for it and
+  -- then for ours, and ask once more if ours never comes.
   local line = cs_line(p)
-  for attempt = 1, 2 do
+  for attempt = 1, OWN_MAX do
     run.started = nil
     say(line)
     if not gm(line) then return false, "stopped" end
@@ -350,13 +394,29 @@ local function play_one(p, gen)
         p.event, START_WAIT)
     end
     if not run.started or run.started == p.event then break end
-    say(("the server's own event %d plays first"):format(run.started))
-    run.started = nil
-    wait_until(function() return run.gen ~= gen or not game.event() end)
-    wait_until(function() return run.gen ~= gen or run.started or game.event() end, 5)
-    if run.gen ~= gen then return false, "stopped" end
-    if run.started or game.event() then break end -- ours, kept by the server
-    if attempt == 2 then return false, ("event %d did not begin after the server's own"):format(p.event) end
+    local own = run.started
+    if dismiss(gen) then
+      if run.gen ~= gen then return false, "stopped" end
+      sleep(1) -- ours, kept by the server, begins now
+      if game.event() then
+        if not gm("!release") then return false, "stopped" end
+        wait_until(function() return run.gen ~= gen or not game.event() end, 10)
+      end
+      sleep(0.5)
+      if run.gen ~= gen then return false, "stopped" end
+      if not reload() then return false, "the zone did not load again after the server's own event" end
+      if attempt == OWN_MAX then
+        return false, ("the server keeps starting events of its own here (the last was %d)"):format(own)
+      end
+    else
+      say(("the server's own event %d plays first"):format(own))
+      run.started = nil
+      wait_until(function() return run.gen ~= gen or not game.event() end)
+      wait_until(function() return run.gen ~= gen or run.started or game.event() end, 5)
+      if run.gen ~= gen then return false, "stopped" end
+      if run.started or game.event() then break end -- ours, kept by the server
+      if attempt >= 2 then return false, ("event %d did not begin after the server's own"):format(p.event) end
+    end
   end
   if not wait_idle(gen) then return false, "stopped" end
   return true
@@ -569,7 +629,7 @@ local function build()
   ui.window(WIN, {
     title = "Cutscenes",
     width = 640,
-    help = "Enter on a row opens it or plays it. Typing narrows the list. //cs skip ends a scene, //cs stop a queue.",
+    help = "Enter on a row opens it or plays it. Typing narrows the list; / starts a command for the game. //cs skip ends a scene, //cs stop a queue.",
     elements = {
       { type = "tabs", id = "tabs", items = TABS, at = nav.tab },
       { type = "text", id = "crumb", text = "", dim = true },
@@ -582,7 +642,9 @@ local function build()
       { type = "input", id = "mparams", page = 4, label = "Parameters (up to 8, then the text table)", text = "",
         max = 120 },
       { type = "buttons", id = "mplay", page = 4, items = { "Play" } },
-      { type = "input", id = "find", label = "Narrow the list (just type)", text = "", max = 40, filter = true },
+      -- A `filter` line takes every typed character while the window has the focus; a "/" is handed on to the
+      -- game's chat line (the window's handler, below).
+      { type = "input", id = "find", label = "Narrow the list (just type; / is for the game)", text = "", max = 40, filter = true },
       { type = "text", id = "status", text = last and ("Last: " .. (last.name or "")) or "" },
       { type = "buttons", id = "act", items = { "Play again", "Skip scene", "Stop" } },
     },
@@ -683,6 +745,14 @@ ui.on(WIN, function(_, e)
   elseif e.kind == "select" and tab <= 3 and e.id == LISTS[tab] then
     nav[tab].at[#nav[tab].path + 1] = e.index
     activate(tab, shown[tab][e.index])
+  elseif e.kind == "edit" and e.id == "find" and tab <= 3 and e.text:find("/", 1, true) then
+    -- "/" is never part of a search: it starts a command for the game (the user, 2026-12-02: "/ always goes to the
+    -- game"). The filter line would swallow it and what follows, so take it back out, let go of the keys (the
+    -- window stays up: a click on it takes them again) and open the chat line with the slash in it.
+    ui.update(WIN, "find", { text = nav[tab].find })
+    ui.close(WIN)
+    ui.show(WIN)
+    chat.set_line("/")
   elseif e.kind == "edit" and e.id == "find" and tab <= 3 then
     nav[tab].find = e.text
     nav[tab].at[#nav[tab].path + 1] = 1

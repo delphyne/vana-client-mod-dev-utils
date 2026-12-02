@@ -124,7 +124,8 @@ elsewhere, waits for the zone, says `!cs <event> ...`, and brings the window bac
   scene; the interior stays while you are near it.
 - A scene cut short leaves the client as the script had it (a black screen, the event's own area in place of the
   zone), so skip and stop follow the `!release` with a trip to another zone and back.
-- Typing narrows whatever list is showing. The buttons under it play the last scene again, end the running scene
+- Typing narrows whatever list is showing. A `/` is the game's: it opens the chat line for a command and the
+  window lets go of the keys (it stays up; a click on it takes them again). The buttons under it play the last scene again, end the running scene
   and stop a queue.
 
 | Command | |

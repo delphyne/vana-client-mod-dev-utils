@@ -50,12 +50,13 @@ end
 function sleep(s) coroutine.yield("sleep", s or 0) end
 function wait_until(test, timeout) if not test() then coroutine.yield("wait", test, timeout) end end
 function clock() return now end
-chat = { add = function(t) said[#said + 1] = t end }
+chat = { add = function(t) said[#said + 1] = t end, set_line = function(text) world.chat_line = text end }
 log = { info = function(t) logged[#logged + 1] = t end }
 res = { zone = function(id) return ({ [245] = "Lower Jeuno", [257] = "Eastern Adoulin", [261] = "Ceizak Battlegrounds" })[id] end }
 storage = { account = {} }
 events = { on = function(name, h) handlers[name] = handlers[name] or {} table.insert(handlers[name], h) end }
 game = { zone = function() return world.zone end, event = function() return world.event end,
+  entity = function(id) return id == 1 and { id = 1, index = 1024, me = true } or nil end,
   player = function() return { pos = { x = world.pos.x, y = world.pos.y, z = world.pos.z } } end }
 client = { set_option = function(k, v) world[k] = v end }
 actions = { advance = function() world.advanced = (world.advanced or 0) + 1 world.event.text.open = 0 end }
@@ -78,10 +79,47 @@ ui = {
     end
   end,
   get = function(id, el) return windows[id].els[el] end,
-  open = function(id) assert(windows[id], "no window").open = true end,
-  close = function(id) if windows[id] then windows[id].open = false end end,
+  open = function(id) local w = assert(windows[id], "no window") w.open, w.keys = true, true end,
+  show = function(id) local w = assert(windows[id], "no window") w.open = true end,
+  close = function(id) if windows[id] then windows[id].open, windows[id].keys = false, false end end,
   is_open = function(id) return windows[id] and windows[id].open or false end,
   on = function(_, h) win_handler = h end,
+}
+-- The server starts the event it kept behind its own, half a second after that one ends.
+function world.start_kept()
+  local asked = world.kept
+  world.kept = nil
+  world.pending = { at = now + 0.5, f = function()
+    world.event = { text = { waiting = true, open = 0, lines = { "asked" } } }
+    fire("event_start", asked, world.zone, 1)
+    world.played = asked
+    world.pending = { at = now + 5, f = function() world.event = nil fire("event_end", asked, world.zone, false) end }
+  end }
+end
+-- Packets: the event-end the browser sends for the server's own event (the server runs its finish handler and
+-- starts what it kept), and the cancel it hands the client (the scene ends on screen).
+world.finished = {}
+packets = {
+  inject_out = function(id, body)
+    if not world.packets_ok then error("packets.inject_out needs the packets.write permission") end
+    local actor, option, index, mode, zone, ev = string.unpack("<I4I4I2I2I2I2", body)
+    assert(id == 0x05B and #body == 16 and mode == 0 and option == 0 and zone == world.zone, "an event end as the client sends it")
+    assert(actor == 1 and index == 1024, "for the entity the event is on, with its index")
+    if world.own == ev then
+      world.finished[#world.finished + 1] = ev
+      world.server_ended = ev
+    end
+  end,
+  inject_in = function(id, body)
+    local word = string.unpack("<I4", body)
+    assert(id == 0x052 and word & 0xff == 2, "the server's cancel")
+    local ev = word >> 8
+    if world.own == ev and world.server_ended == ev then
+      world.event, world.own, world.server_ended, world.pending = nil, nil, nil, nil
+      fire("event_end", ev, world.zone, true)
+      if world.kept then world.start_kept() end
+    end
+  end,
 }
 local sent = {}
 commands = {
@@ -108,19 +146,15 @@ commands = {
       world.pending = { at = now + 2, f = function() world.zone = tonumber(zone) fire("zone_change", world.zone) end }
     elseif cs and world.zone_in then -- the zone's own event is still loading: it plays first, then the one asked for
       local own = world.zone_in
-      world.zone_in = nil
+      world.zone_in, world.kept = nil, tonumber(cs)
       world.pending = { at = now + 3, f = function()
         world.event = { text = { waiting = true, open = 0, lines = { "own" } } }
+        world.own = own
         fire("event_start", own, world.zone, 1)
         world.pending = { at = now + 4, f = function()
-          world.event = nil
+          world.event, world.own = nil, nil
           fire("event_end", own, world.zone, false)
-          world.pending = { at = now + 0.5, f = function()
-            world.event = { text = { waiting = true, open = 0, lines = { "asked" } } }
-            fire("event_start", tonumber(cs), world.zone, 1)
-            world.played = tonumber(cs)
-            world.pending = { at = now + 5, f = function() world.event = nil fire("event_end", tonumber(cs), world.zone, false) end }
-          end }
+          world.start_kept()
         end }
       end }
     elseif cs and world.cs_works then
@@ -188,6 +222,12 @@ event({ kind = "select", id = "l1", index = row("l1", "Seekers of Adoulin") })
 check(el("crumb").text == "Seekers of Adoulin", "the crumb names the line")
 check(el("l1").columns[1].title == "Mission or quest" and el("l1").columns[2].align == "right", "a line's page: missions and their scene counts")
 check(el("l1").rows[1] == "< Back" and el("l1").rows[2]:find("Play the whole line", 1, true), "back and play all")
+event({ kind = "edit", id = "find", text = "me" })
+event({ kind = "edit", id = "find", text = "me/" })
+check(world.chat_line == "/" and el("find").text == "me" and windows.cs.open and not windows.cs.keys,
+  "a slash goes to the game's chat line, not the search; the window stays up without the keys")
+check(#el("l1").rows == 3, "and the list is still narrowed by what was typed before it: " .. #el("l1").rows)
+ui.open("cs")
 event({ kind = "edit", id = "find", text = "meeting of" })
 check(#el("l1").rows == 3 and el("l1").rows[3]:find("1-7 Meeting of the Minds", 1, true), "typing narrows the list")
 event({ kind = "select", id = "l1", index = 3 })
@@ -197,8 +237,8 @@ local at = row("l1", "1500  Ploh Trishbahk, onTrigger")
 check(el("l1").rows[at]:find("Eastern Adoulin", 1, true), "a mission's scene names its zone")
 local titles = {}
 for i, c in ipairs(el("l1").columns) do titles[i] = c.title end
-check(which ~= "small" or el("l1").hovers[at][1] == "Eastern Adoulin 1500: Ploh Trishbahk, onTrigger" and el("l1").hovers[at][2] == "Starts with: (a, b)",
-  "a scene's tip is the whole of it: " .. tostring(el("l1").hovers[at][2]))
+check(which ~= "small" or el("l1").hovers[at].title == "Eastern Adoulin 1500: Ploh Trishbahk, onTrigger" and el("l1").hovers[at].text == "Starts with: (a, b)" and el("l1").hovers[at][1] == nil,
+  "a scene's tip is the whole of it, in the fields the client reads (title, text): " .. tostring(el("l1").hovers[at].text))
 check(table.concat(titles, ", ") == "Zone, Event, Scene, Starts with", "a mission's page is a table of scenes: " .. table.concat(titles, ", "))
 
 -- Play it: !zone, the wait, !cs, the window back with the row kept.
@@ -317,6 +357,20 @@ advance(6)
 check(world.played == 7 and world.event, "then the one asked for runs")
 advance(8)
 check(#sent == 1 and not world.event, "asked for once: " .. #sent)
+
+-- With the packets.write permission the server's own event is ended at once and marked as seen; ours, which the
+-- server then starts on what that one left, is stopped, the zone loaded again, and ours asked for afresh.
+sent, said, world.zone_in, world.packets_ok, world.played = {}, {}, 879, true, nil
+cs("play", "261", "7")
+advance(4.5)
+check(world.finished[1] == 879 and #world.finished == 1, "the server is sent the event's end, so its script marks it seen")
+check(table.concat(said, " | "):find("own event 879: ended, and marked as seen", 1, true), "and says so: " .. table.concat(said, " | "))
+advance(40)
+local lines = {}
+for i, line in ipairs(sent) do lines[i] = line:match("^/say (!%a+)") end
+check(table.concat(lines, " ") == "!cs !release !zone !pos !cs", "ours is stopped, the zone loaded again, ours asked for again: " .. table.concat(lines, " "))
+check(sent[5] == "/say !cs 7" and world.played == 7 and not world.event, "and it plays alone: " .. tostring(sent[5]))
+world.packets_ok = false
 
 -- Manual page.
 sent = {}
