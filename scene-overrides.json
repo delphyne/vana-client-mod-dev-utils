@@ -1,7 +1,9 @@
 {
  "about": [
-  "Scenes LandSandBoat's scripts do not name, kept by hand. tools/catalogue.py adds them to the cutscene",
-  "browser's catalogue, and vana-client-spoken's pipeline adds them to the storyline's lines.",
+  "The story's scenes as we know them, where that differs from what LandSandBoat's scripts say: scenes the",
+  "scripts do not name, ways of which a player sees one, the order scenes play in, and scenes the scripts",
+  "list under the wrong mission. tools/catalogue.py lays this over what it reads from the scripts, for the",
+  "cutscene browser's catalogue and (through the same code) vana-client-spoken's storylines.",
   "A key is a storyline as LandSandBoat's folders name it: missions/<folder> or quests/<area>. Under it,",
   "entries in story order; an entry is a mission or quest by name with its scenes in the order they play.",
   "A scene: event and zone (numbers), or zones (a list) when the same event plays in several and the player's",

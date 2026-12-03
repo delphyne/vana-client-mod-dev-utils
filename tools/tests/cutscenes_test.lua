@@ -203,7 +203,7 @@ local small = {
       { zone = 245, event = 190, label = "The same town again", choice = "town", variants = { { params = {} } }, either = {
         { label = "Selbina", scenes = { { zone = 245, event = 190, label = "s", variants = { { params = {} } } } } },
         { label = "Mhaura", scenes = { { zone = 257, event = 390, label = "m", variants = { { params = {} } } } } } } } } },
-    { name = "3-4 The Crucible", file = "extra-scenes.json", scenes = {
+    { name = "3-4 The Crucible", file = "scene-overrides.json", scenes = {
       { zone = 245, zones = { 245, 257 }, event = 30044, label = "Iroha (optional)", ask = true,
         variants = { { params = { 0 }, label = "answer 0" }, { params = { 1 }, label = "answer 1" } } },
       { zone = 261, event = 34, label = "Iroha and Balamor", variants = { { params = {} } } } } },

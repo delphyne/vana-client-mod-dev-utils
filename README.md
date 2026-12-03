@@ -105,7 +105,7 @@ Adoulin 1-7, "Meeting of the Minds", it has event 1500 in zone 257, so `!zone 25
 
 GM lines go out at most one a second: the client refuses a second chat line inside a second, as retail does.
 
-LandSandBoat has not scripted every mission, so a scene it does not name is listed by hand in `extra-scenes.json`
+LandSandBoat has not scripted every mission, so a scene it does not name is listed by hand in `scene-overrides.json`
 (the file says how); `make catalogue` adds those to the storyline they belong to.
 
 `//cs` opens a window listing the catalogue's scenes; Enter on one plays it: the mod says `!zone <id>` if you are

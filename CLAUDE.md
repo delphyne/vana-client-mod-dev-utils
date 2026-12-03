@@ -55,11 +55,11 @@
   `[7]` are the parameters and `text_table` the ninth (LSB's `lua_base_entity.cpp`); an onZoneIn gives a number or
   `{ event, text table, flags }` (`luautils.cpp`). The tests' scripts are written for them, not copied from LSB
   (LSB is GPL). Set `GIT_NO_LAZY_FETCH=1` for git in the clone.
-- **`extra-scenes.json`** (repo root, committed, hand-kept) lists scenes LandSandBoat's scripts do not name, by
+- **`scene-overrides.json`** (repo root, committed, hand-kept) lists scenes LandSandBoat's scripts do not name, by
   storyline (`missions/<folder>` or `quests/<area>`), entry (a mission or quest by name) and scene (zone, event,
-  label, optional params and note); its own `about` says how. `make catalogue` merges it (`--extra`,
-  `load_extra` / `merge_extra`): into the scripted entry of the same name, else a new entry after the scripted
-  ones, whose `file` is `extra-scenes.json`. **`vana-client-spoken`'s pipeline reads this same file**
+  label, optional params and note); its own `about` says how. `make catalogue` merges it (`--overrides`,
+  `load_overrides` / `merge_overrides`): into the scripted entry of the same name, else a new entry after the scripted
+  ones, whose `file` is `scene-overrides.json`. **`vana-client-spoken`'s pipeline reads this same file**
   (`tools/extra_scenes.py` there) to know which storyline a scene's lines belong to, so its shape is shared: change
   both readers together. A scene may name `zones` instead of `zone` (the same event wherever the player is) and
   `options` (the parameters it can be started with when they change what is said, each with a label). The
@@ -68,7 +68,7 @@
   zone, then which option (`asks`, `ask_rows`; the page is `{ ask = scene, zone = chosen }` on the tab's path).
   **`either`** stands in a scene's place for ways through a part of the story of which a player sees one (the
   user, 2026-12-02: "RoV 1-2 is either selbina or mhaura, not both"; the scripts listed both as if both played).
-  Each way has a label and its scenes; one the scripts already list is named by zone and event and `merge_extra`
+  Each way has a label and its scenes; one the scripts already list is named by zone and event and `merge_overrides`
   moves the scripted scene into its way, the group standing where the first stood. The catalogue writes
   `either={{label=,scenes={...}},...}` on one scene (`plain_scenes` flattens it for the zone lists and counts).
   The browser shows one row ("2 ways ... choose >"), asks which way (`askway`), plays a way's only scene or lists
@@ -80,7 +80,7 @@
   all the scenes of the same zones, so a storyline's city scenes share one answer. Closing a question ends the
   queue there. Spoken reads every way's scenes: a pack needs both.
   **`rehome: true`** on a scene takes it out of the mission or quest the scripts list it under and lists it in
-  the file's entry instead, with the NPC's place the scripts know (`unhome` in `merge_extra`; an entry left with
+  the file's entry instead, with the NPC's place the scripts know (`unhome` in `merge_overrides`; an entry left with
   nothing is dropped). A storyline in the file need not be a LandSandBoat folder: `quests/voidwatch` is ours
   (LandSandBoat scripts no Voidwatch). Spoken's reader does the same (`extra_scenes.rehomed`, and a source of
   our own has no scripts). First use: Norg 263, which LandSandBoat gives Gilgamesh during Rhapsodies 1-7 ("might
@@ -101,9 +101,13 @@
   with it (the user: "link the other redundant options, too -- like is lion a ghost?"). The same name in two
   scripts is taken to mean the same thing, which holds within a storyline and is not checked.
   A new entry goes where its number says in a storyline that numbers its entries (`story_order`), else after the
-  scripted ones. **A script that gives an event its zones in a loop is not read** (the scan needs the zone as a
-  literal table key): Rhapsodies 1-1 is scripted that way (30035 on zone-in, ten zones), so it is in the file by
-  hand; other scripts written that way are missing too and nobody has counted them.
+  scripted ones. `scan` follows three forms of start written outside a zone's table: a helper function or shared table named
+  inside a zone's table (or as its whole table), a table given to each zone of a list in a loop (Rhapsodies 1-1,
+  1-12), and an event the file only handles the end of (`onEventFinish` / `onEventUpdate` keys with no start:
+  listed as "started elsewhere"; some of those are generic events of the zone, not the mission's own, and
+  nobody has gone through them). An override scene with `zones` replaces the scripts' copy in each zone.
+  **vana-client-spoken reads its storylines through this file's `build`, `load_overrides`, `plain_scenes` and
+  `places`** (its `tools/storylines.py`): change them with that in mind.
   Every page of the list is a table with its own columns (`VIEWS`: storylines, a line, a mission's scenes, zones,
   a zone's scenes, search, and the two questions), set with the rows by `ui.update` as the player clicks through;
   a row is `row_of(kind, cells, more)` and its `text` (the cells joined) is what typing narrows by. Cells are

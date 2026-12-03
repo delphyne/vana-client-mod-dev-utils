@@ -306,28 +306,94 @@ class Catalogue(unittest.TestCase):
             self.assertEqual(subprocess.run([luac, "-p", path]).returncode, 0)
 
 
-class ExtraTest(unittest.TestCase):
-    """The hand-kept scenes, extra-scenes.json."""
+class OutsideAZoneTableTest(unittest.TestCase):
+    """Starts written outside a zone's table and followed to their zones."""
+    ZONES = {cat.norm(k): v for k, v in {"SOUTHERN_SAN_DORIA": 230, "BASTOK_MINES": 234, "NORG": 252}.items()}
+
+    def scan(self, src):
+        found, skipped = cat.scan(src, self.ZONES, {})
+        return sorted(((f.zone, f.event, f.when) for f in found), key=lambda r: (r[0], r[1])), skipped
+
+    def test_a_table_given_to_each_zone_of_a_list_in_a_loop(self):
+        found, skipped = self.scan("""
+local cities = { xi.zone.SOUTHERN_SAN_DORIA, xi.zone.BASTOK_MINES }
+local zoneIn = {
+    onZoneIn = function(player, prevZone)
+        return 30036
+    end,
+    onEventFinish = { [30036] = function(player, csid) mission:complete(player) end },
+}
+for _, zoneId in ipairs(cities) do
+    mission.sections[1][zoneId] = zoneIn
+end
+""")
+        self.assertEqual(found, [(230, 30036, "on zone-in"), (234, 30036, "on zone-in")])
+        self.assertEqual(skipped["no_zone"], 0)
+
+    def test_a_helper_function_named_inside_a_zones_table(self):
+        found, skipped = self.scan("""
+local handleTrade = function(player, npc, trade)
+    if done then return mission:progressEvent(1008) else return mission:progressEvent(1005) end
+end
+local function assessment(player, npc)
+    return mission:progressEvent(202)
+end
+mission.sections = { {
+    [xi.zone.BASTOK_MINES] = {
+        ['Guard'] = { onTrade = handleTrade },
+        ['Other'] = { onTrigger = function(player, npc) return assessment(player, npc) end },
+    },
+    [xi.zone.NORG] = { ['Guard'] = { onTrade = handleTrade } },
+} }
+""")
+        self.assertEqual([(z, e) for z, e, _ in found], [(234, 202), (234, 1005), (234, 1008), (252, 1005), (252, 1008)])
+        self.assertEqual(skipped["no_zone"], 0)
+
+    def test_a_shared_table_given_to_a_zone_by_name(self):
+        found, _ = self.scan("""
+local shared = { ['Door'] = mission:event(7) }
+mission.sections = { { [xi.zone.NORG] = shared, [xi.zone.BASTOK_MINES] = { ['x'] = mission:event(9) } } }
+""")
+        self.assertEqual([(z, e) for z, e, _ in found], [(234, 9), (252, 7)])
+
+    def test_an_event_only_handled_at_its_end_is_listed_as_started_elsewhere(self):
+        found, _ = self.scan("""
+mission.sections = { { [xi.zone.NORG] = {
+    ['Door'] = mission:event(276),
+    onEventFinish = { [276] = function() end, [32001] = function() end },
+    onEventUpdate = { [50] = function() end },
+} } }
+""")
+        self.assertEqual(found, [(252, 50, cat.STARTED_ELSEWHERE), (252, 276, None), (252, 32001, cat.STARTED_ELSEWHERE)],
+                         "276 is started here, so it is not listed twice")
+
+    def test_a_start_nothing_places_is_still_counted_as_left_out(self):
+        _, skipped = self.scan("local lost = function() return mission:progressEvent(5) end\nreturn mission:progressEvent(6)\n")
+        self.assertEqual(skipped["no_zone"], 2)
+
+
+class OverridesTest(unittest.TestCase):
+    """The hand-kept scenes, scene-overrides.json."""
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
-        self.path = os.path.join(self.dir, "extra-scenes.json")
+        self.path = os.path.join(self.dir, "scene-overrides.json")
 
-    def extra(self, storylines):
+    def overrides(self, storylines):
         import json
         write(self.path, json.dumps({"about": ["..."], "storylines": storylines}))
-        return cat.load_extra(self.path)
+        return cat.load_overrides(self.path)
 
     def test_no_file_is_nothing(self):
-        self.assertEqual(cat.load_extra(self.path), {})
-        self.assertEqual(cat.load_extra(None), {})
+        self.assertEqual(cat.load_overrides(self.path), {})
+        self.assertEqual(cat.load_overrides(None), {})
 
     def test_scenes_are_added_to_their_storyline(self):
         scripted = {"zone": 257, "event": 1, "label": "scripted", "pos": None, "variants": []}
         lines = [{"id": "rov", "name": "Rhapsodies of Vana'diel", "kind": "mission", "entries": [
             {"name": "2-25 Wisdom", "file": "missions/rov/2_25_Wisdom.lua", "scenes": [scripted]}]}]
-        extra = self.extra({
+        extra = self.overrides({
             "missions/rov": [
                 {"name": "2-25 Wisdom", "scenes": [{"zone": 257, "event": 1, "label": "ours"},
                                                     {"zone": 257, "event": 2, "label": "after it"}]},
@@ -335,13 +401,13 @@ class ExtraTest(unittest.TestCase):
                  "scenes": [{"zone": 261, "event": 34, "label": "Iroha and Balamor", "params": [1, 0, 2],
                              "note": "named by hand"}]}],
             "quests/adoulin": [{"name": "A Quest", "scenes": [{"zone": 257, "event": 9}]}]})
-        self.assertEqual(cat.merge_extra(lines, extra), 3)
+        self.assertEqual(cat.merge_overrides(lines, extra), 3)
         rov = lines[0]["entries"]
         self.assertEqual([s["label"] for s in rov[0]["scenes"]], ["scripted", "after it"],
                          "a scene the scripts have is left as they give it")
-        self.assertEqual(rov[1], {"name": "3-4 The Crucible", "file": "extra-scenes.json", "scenes": [
+        self.assertEqual(rov[1], {"name": "3-4 The Crucible", "file": "scene-overrides.json", "scenes": [
             {"zone": 261, "zones": None, "event": 34, "label": "Iroha and Balamor", "pos": None, "ask": False,
-             "variants": [{"params": [1, 0, 2], "text_table": None, "args": None, "label": ""}]}]})
+             "copies": [], "variants": [{"params": [1, 0, 2], "text_table": None, "args": None, "label": ""}]}]})
         self.assertEqual((lines[1]["id"], lines[1]["name"], lines[1]["kind"]),
                          ("quests-adoulin", "Quests: Adoulin", "quest"), "a storyline the scripts lack is added")
         text = cat.to_lua({"storylines": lines, "zones": {}, "by_zone": {}}, "abc")
@@ -349,7 +415,7 @@ class ExtraTest(unittest.TestCase):
                       "a note is for the file's reader, not the list")
 
     def test_a_scene_in_several_zones_is_one_scene_and_its_copies_are_not_listed(self):
-        extra = self.extra({"missions/rov": [{"name": "3-4 The Crucible", "scenes": [
+        extra = self.overrides({"missions/rov": [{"name": "3-4 The Crucible", "scenes": [
             {"event": 30044, "zones": [230, 235], "optional": True, "label": "Iroha",
              "options": [{"params": [0], "label": "answer 0"}, {"params": [1], "label": "answer 1"}],
              "copies": [{"event": 30045, "zones": [235], "note": "the option prefilled"}]},
@@ -358,8 +424,9 @@ class ExtraTest(unittest.TestCase):
         self.assertEqual((first["zone"], first["zones"], first["event"], first["label"]),
                          (230, [230, 235], 30044, "Iroha (optional)"))
         self.assertEqual(len(extra["rov"][0][1]), 2, "30045 is not a scene of its own")
+        self.assertEqual(cat.places(first), [(230, 30044), (235, 30044), (235, 30045)], "but it is a place the scene is heard")
         lines = []
-        cat.merge_extra(lines, extra)
+        cat.merge_overrides(lines, extra)
         text = cat.to_lua({"storylines": lines, "zones": {}, "by_zone": {}}, "abc")
         self.assertIn('{zone=230,event=30044,label="Iroha (optional)",ask=true,zones={230,235},'
                       'variants={{params={0},label="answer 0"},{params={1},label="answer 1"}}}', text)
@@ -370,13 +437,13 @@ class ExtraTest(unittest.TestCase):
             return [{"id": "rov", "name": "R", "kind": "mission",
                      "entries": [{"name": n, "file": "f", "scenes": []} for n in names]}]
         lines = line(["1-2 Resonance", "1-10 Later", "2-25 Wisdom"])
-        cat.merge_extra(lines, self.extra({"missions/rov": [
+        cat.merge_overrides(lines, self.overrides({"missions/rov": [
             {"name": "3-4 The Crucible", "scenes": [{"zone": 261, "event": 34}]},
             {"name": "1-1 Rhapsodies", "scenes": [{"zone": 230, "event": 30035}]}]}))
         self.assertEqual([e["name"] for e in lines[0]["entries"]],
                          ["1-1 Rhapsodies", "1-2 Resonance", "1-10 Later", "2-25 Wisdom", "3-4 The Crucible"])
         quests = [dict(line(["Zeta", "Alpha"])[0], id="quests-adoulin")]
-        cat.merge_extra(quests, self.extra({"quests/adoulin": [{"name": "Beta", "scenes": [{"zone": 1, "event": 2}]}]}))
+        cat.merge_overrides(quests, self.overrides({"quests/adoulin": [{"name": "Beta", "scenes": [{"zone": 1, "event": 2}]}]}))
         self.assertEqual([e["name"] for e in quests[0]["entries"]], ["Zeta", "Alpha", "Beta"], "unnumbered: at the end")
 
     def test_either_gathers_the_scripted_scenes_into_its_ways(self):
@@ -386,11 +453,11 @@ class ExtraTest(unittest.TestCase):
         lines = [{"id": "rov", "name": "R", "kind": "mission", "entries": [{"name": "1-4 Set Free", "file": "f", "scenes": [
             scripted(248, 9, "before"), scripted(248, 178, "Abelard, onTrade"), scripted(249, 370, "Ekokoko, onTrade"),
             scripted(248, 181, "Abelard, onTrigger"), scripted(249, 373, "Ekokoko, onTrigger"), scripted(250, 1, "after")]}]}]
-        extra = self.extra({"missions/rov": [{"name": "1-4 Set Free", "scenes": [{"label": "The trade", "choice": "town", "either": [
+        extra = self.overrides({"missions/rov": [{"name": "1-4 Set Free", "scenes": [{"label": "The trade", "choice": "town", "either": [
             {"label": "Selbina", "scenes": [{"zone": 248, "event": 178}, {"zone": 248, "event": 181}]},
             {"label": "Mhaura", "scenes": [{"zone": 249, "event": 370}, {"zone": 249, "event": 373},
                                            {"zone": 249, "event": 999, "label": "by hand"}]}]}]}]})
-        cat.merge_extra(lines, extra)
+        cat.merge_overrides(lines, extra)
         scenes = lines[0]["entries"][0]["scenes"]
         self.assertEqual([s["label"] for s in scenes], ["before", "The trade", "after"], "one scene where the first stood")
         group = scenes[1]
@@ -408,7 +475,7 @@ class ExtraTest(unittest.TestCase):
             write(path, text)
             self.assertEqual(subprocess.run([luac, "-p", path]).returncode, 0)
         with self.assertRaises(ValueError):
-            self.extra({"missions/rov": [{"name": "x", "scenes": [{"either": [{"label": "one", "scenes": [{"zone": 1, "event": 2}]}]}]}]})
+            self.overrides({"missions/rov": [{"name": "x", "scenes": [{"either": [{"label": "one", "scenes": [{"zone": 1, "event": 2}]}]}]}]})
 
     def test_naming_scripted_scenes_puts_them_in_the_files_order(self):
         def scripted(event):
@@ -416,7 +483,7 @@ class ExtraTest(unittest.TestCase):
                     "ask": False, "variants": []}
         lines = [{"id": "rov", "name": "R", "kind": "mission", "entries": [{"name": "1-5 The Beginning", "file": "f",
                   "scenes": [scripted(1), scripted(276), scripted(281), scripted(9)]}]}]
-        added = cat.merge_extra(lines, self.extra({"missions/rov": [{"name": "1-5 The Beginning", "scenes": [
+        added = cat.merge_overrides(lines, self.overrides({"missions/rov": [{"name": "1-5 The Beginning", "scenes": [
             {"zone": 252, "event": 281}, {"zone": 252, "event": 276}, {"zone": 252, "event": 300, "label": "new"}]}]}))
         scenes = lines[0]["entries"][0]["scenes"]
         self.assertEqual([(s["event"], s["label"]) for s in scenes], [
@@ -459,17 +526,27 @@ class ExtraTest(unittest.TestCase):
         self.assertEqual(cat.worked_out("player:getZoneID(), 0, f(a, b), 0x10"), {0: "player:getZoneID()", 2: "f(a, b)"})
         self.assertEqual(cat.worked_out(None), {})
 
+    def test_a_scene_of_several_zones_replaces_the_scripts_copy_in_each(self):
+        def scripted(zone):
+            return {"zone": zone, "zones": None, "event": 30036, "label": "on zone-in", "pos": None, "ask": False, "variants": []}
+        lines = [{"id": "rov", "name": "R", "kind": "mission", "entries": [{"name": "1-12 Fate's Call", "file": "f",
+                  "scenes": [scripted(230), scripted(231), scripted(235)]}]}]
+        cat.merge_overrides(lines, self.overrides({"missions/rov": [{"name": "1-12 Fate's Call", "scenes": [
+            {"event": 30036, "zones": [230, 231, 235], "label": "Iroha: the orb"}]}]}))
+        scenes = lines[0]["entries"][0]["scenes"]
+        self.assertEqual([(s["zone"], s["zones"], s["label"]) for s in scenes], [(230, [230, 231, 235], "Iroha: the orb")])
+
     def test_what_is_wrong_in_the_file_is_said(self):
         for bad, why in (({"rov": []}, "is not missions/<folder> or quests/<area>"),
                          ({"missions/rov": [{"name": "x", "scenes": [{"zone": "261", "event": 34}]}]}, "as numbers"),
                          ({"missions/rov": [{"name": "x", "scenes": [{"zones": [], "event": 34}]}]}, "as numbers"),
                          ({"missions/rov": [{"scenes": []}]}, "has no name")):
             with self.assertRaises(ValueError) as e:
-                self.extra(bad)
+                self.overrides(bad)
             self.assertIn(why, str(e.exception))
 
     def test_the_repos_own_file_is_well_formed(self):
-        extra = cat.load_extra(os.path.join(HERE, "..", "..", "extra-scenes.json"))
+        extra = cat.load_overrides(os.path.join(HERE, "..", "..", "scene-overrides.json"))
         self.assertEqual([name for name, _ in extra["rov"]],
                          ["1-1 Rhapsodies of Vana'diel", "1-2 Resonance", "1-3 Emissary from the Seas", "1-4 Set Free",
                           "1-5 The Beginning", "1-7 The Path Untraveled", "1-11 A Land After Time",

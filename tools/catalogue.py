@@ -13,7 +13,7 @@ event, cutscene, progressCutscene and priorityEvent, and what an onZoneIn gives 
 A scene started by an NPC carries that NPC's place (`pos = {x, y, z, rotation}`, from data/zones/<zone>/npcs.yaml),
 for standing there before it is played.
 
-Scenes the scripts do not name come from a hand-kept file, extra-scenes.json (--extra; its own "about" says how
+Scenes the scripts do not name come from a hand-kept file, scene-overrides.json (--overrides; its own "about" says how
 it is written): LandSandBoat has not scripted every mission. They are listed like any other scene, the entry's
 `file` naming that file. vana-client-spoken's pipeline reads the same file for a storyline's lines.
 
@@ -380,33 +380,88 @@ def in_zone_in(stack):
     return False
 
 
+ZONE_LIST = re.compile(r"\blocal\s+(\w+)\s*=\s*\{([^{}]*)\}")
+ZONE_LOOP = re.compile(r"\bfor\s+\w+\s*,\s*(\w+)\s+in\s+i?pairs\(\s*(\w+)\s*\)\s*do\b(.*?)\bend\b", re.S)
+STARTED_ELSEWHERE = "started elsewhere"
+
+
 def scan(src, zones, enums, fixed_zone=None, who=None):
-    """The event starts in one file's source, and counts of the calls left out: {"computed": n, "no_zone": n}."""
+    """The event starts in one file's source, and counts of the calls left out: {"computed": n, "no_zone": n}.
+
+    A start is placed by the zone table it stands in. Three forms stand outside one and are followed to their
+    zones: a helper function or a table written at the top of the file and named inside a zone's table (or as a
+    zone's whole table, `[xi.zone.X] = shared`); a table given to each zone of a list in a loop (`for _, zone in
+    ipairs(cities) do sections[zone] = shared end`); and an event the file only handles the end of (a key of
+    onEventFinish or onEventUpdate with no start in the file: it is started by a zone's own script, or with an
+    id worked out), listed as "started elsewhere"."""
     toks, comments = tokenize(src)
     found, skipped = [], {"computed": 0, "no_zone": 0}
+    loose = {}    # top-level name -> starts written under it, outside any zone's table
+    handled = []  # (zone or None, top-level name or None, event): keys of onEventFinish / onEventUpdate
 
-    def add(i, stack, event, parts, when=None):
-        zone, npc, handler = context(stack, zones, fixed_zone)
-        if zone is None:
-            skipped["no_zone"] += 1
-            return
+    def top_name(stack):
+        key = stack[0].key if stack else None
+        return key[1] if key and key[0] == "name" else None
+
+    def make(i, zone, npc, handler, event, parts, when=None):
         j = i - 2  # ['Levil'] = mission:event(103): the field the call is the value of
         while j >= 2 and toks[j - 1].text == "." and toks[j - 2].kind == "name":
             j -= 2
-        if toks[i - 1].text == ":" and j >= 0:
+        if parts is not None and toks[i - 1].text == ":" and j >= 0:
             field = key_before(toks, j)
             if field and field[0] == "string":
                 npc = field[1]
             elif field and field[0] == "name" and handler is None:
                 handler = field[1]
-        params, table, args = params_of(parts, enums)
+        params, table, args = params_of(parts, enums) if parts is not None else ([], None, None)
         found.append(Found(zone=zone, event=event, params=params, text_table=table, args=args, who=npc or who,
                            when=when or handler, note=comments.get(toks[i].line), line=toks[i].line))
 
+    def add(i, stack, event, parts, when=None):
+        zone, npc, handler = context(stack, zones, fixed_zone)
+        if zone is None:
+            name = top_name(stack)
+            if name:
+                loose.setdefault(name, []).append((i, event, parts, when or handler))
+            else:
+                skipped["no_zone"] += 1
+            return
+        make(i, zone, npc, handler, event, parts, when)
+
+    def place(name, zone, npc=None, handler=None):
+        """The starts written under a top-level name, in the zone it is used in."""
+        for i, event, parts, when in loose.get(name, []):
+            if parts is None:
+                handled.append((zone, None, event, i))
+            else:
+                make(i, zone, npc, handler, event, parts, when)
+        placed.add(name)
+
+    placed = set()
     for i, t, stack in walk(toks):
+        if t.kind == "op" and t.text == "[" and i + 3 < len(toks) and toks[i + 1].kind == "num" \
+                and toks[i + 2].text == "]" and toks[i + 3].text == "=":
+            inner = next((f.key for f in reversed(stack) if f.brace), None)
+            if inner and inner[0] == "name" and inner[1] in ("onEventFinish", "onEventUpdate"):
+                event = number(toks[i + 1].text)
+                zone = context(stack, zones, fixed_zone)[0]
+                if zone is None and top_name(stack):
+                    loose.setdefault(top_name(stack), []).append((i, event, None, None))
+                elif zone is not None:
+                    handled.append((zone, None, event, i))
+            continue
         if t.kind != "name":
             continue
         nxt = toks[i + 1] if i + 1 < len(toks) else None
+        if t.text in loose and stack and (i == 0 or toks[i - 1].text not in (".", ":", "local", "function")):
+            # a helper or a shared table, named where a zone's table (or the zone's own key) says which zone
+            zone, npc, handler = context(stack, zones, fixed_zone)
+            if zone is None and toks[i - 1].text == "=" and toks[i - 2].text == "]":
+                key = key_before(toks, i)
+                if key and key[0] == "index" and key[1].startswith("xi.zone."):
+                    zone = zones.get(norm(key[1][len("xi.zone."):]))
+            if zone is not None:
+                place(t.text, zone, npc, handler)
         if t.text in CALLS and i > 0 and toks[i - 1].text == ":" and nxt and nxt.text == "(":
             parts, _ = split_args(toks, i + 1)
             if not parts:  # `:cutscene()` after an event, or a call this tool cannot read
@@ -436,6 +491,23 @@ def scan(src, zones, enums, fixed_zone=None, who=None):
             add(i, stack, event, [], when="on zone-in")
             if len(found) > n and table is not None and table >= 0:
                 found[-1].text_table = table
+    lists = {}
+    for m in ZONE_LIST.finditer(src):
+        ids = [zones.get(norm(z)) for z in re.findall(r"xi\.zone\.([A-Za-z0-9_]+)", m.group(2))]
+        if ids and all(z is not None for z in ids):
+            lists[m.group(1)] = ids
+    for m in ZONE_LOOP.finditer(src):
+        given = re.search(r"\[\s*" + re.escape(m.group(1)) + r"\s*\]\s*=\s*(\w+)", m.group(3))
+        if given and given.group(1) in loose and m.group(2) in lists:
+            for zone in lists[m.group(2)]:
+                place(given.group(1), zone)
+    skipped["no_zone"] += sum(1 for name, rows in loose.items() if name not in placed for r in rows if r[2] is not None)
+    started = {(f.zone, f.event) for f in found}
+    for zone, _, event, i in handled:
+        if (zone, event) not in started:
+            started.add((zone, event))
+            found.append(Found(zone=zone, event=event, params=[], text_table=None, args=None, who=who,
+                               when=STARTED_ELSEWHERE, note=None, line=toks[i].line))
     return found, skipped
 
 
@@ -543,8 +615,8 @@ def lua_files(folder):
     return sorted(n for n in os.listdir(folder) if n.endswith(".lua"))
 
 
-def load_extra(path):
-    """extra-scenes.json as {storyline id: [(entry name, [scene])]}; {} when there is no such file. The id is the
+def load_overrides(path):
+    """scene-overrides.json as {storyline id: [(entry name, [scene])]}; {} when there is no such file. The id is the
     catalogue's: `rov` for missions/rov, `quests-jeuno` for quests/jeuno. A scene comes back in the catalogue's own
     shape, with `zones` when it plays in several (`zone` is then the first), and `ask` when its variants are options
     to choose between (a `note` is for whoever reads the file, and is not listed). An `either` comes back as one
@@ -574,6 +646,8 @@ def load_extra(path):
                 return {"zone": where[0], "zones": list(where) if len(where) > 1 else None,
                         "event": s["event"], "label": label, "pos": None, "ask": bool(s.get("options")),
                         "rehome": bool(s.get("rehome")),
+                        "copies": [{"event": c.get("event"), "zones": c.get("zones") or [c.get("zone")]}
+                                   for c in s.get("copies") or []],
                         "variants": [{"params": list(o.get("params") or []), "text_table": None,
                                       "args": None, "label": o.get("label") or ""} for o in starts]}
 
@@ -598,7 +672,7 @@ def load_extra(path):
     return out
 
 
-def merge_extra(storylines, extra, file="extra-scenes.json"):
+def merge_overrides(storylines, overrides, file="scene-overrides.json"):
     """Add the hand-kept scenes: to the entry of the same name when the scripts have one (a scene it already has
     is left as the scripts give it but takes the file's place in the order; an `either` gathers the scripted
     scenes it names into its ways; a `rehome` scene is taken out of the entry the scripts put it under, wherever
@@ -606,7 +680,7 @@ def merge_extra(storylines, extra, file="extra-scenes.json"):
     its entries (1-1 before 1-2) and after the scripted ones in one that does not; a storyline the scripts lack is
     added at the end. Returns how many scenes were added."""
     added, emptied = 0, []   # emptied: entries a scene was rehomed out of
-    for sid, rows in extra.items():
+    for sid, rows in overrides.items():
         line = next((s for s in storylines if s["id"] == sid), None)
         if line is None:
             quest = sid.startswith("quests-")
@@ -656,6 +730,10 @@ def merge_extra(storylines, extra, file="extra-scenes.json"):
                     added += 1
                 else:
                     scripted = take(s["zone"], s["event"])
+                    if s.get("zones"):   # one scene wherever the player is: the scripts' copy in each zone goes
+                        for z in s["zones"][1:]:
+                            take(z, s["event"])
+                        scripted = None
                     if scripted is None and s.pop("rehome", False):
                         # the scripts have it under the wrong mission or quest: it comes here with what they say
                         # of it (the place of its NPC), under the file's label; a note on its old home stays there
@@ -751,7 +829,7 @@ def apply_options(scenes, options):
     return n
 
 
-def build(lsb, extra=None, options=None):
+def build(lsb, overrides=None, options=None):
     zones, zone_keys = load_zones(lsb)
     enums = load_enums(lsb)
     places = load_places(lsb, zones)
@@ -791,7 +869,7 @@ def build(lsb, extra=None, options=None):
                                     os.path.join(qdir, d), lua_files(os.path.join(qdir, d))))
     storylines.append(storyline("quests", "Quests: others", "quest", qdir, lua_files(qdir)))
     storylines = [s for s in storylines if s]
-    stats["extra"] = merge_extra(storylines, extra or {})
+    stats["overrides"] = merge_overrides(storylines, overrides or {})
     storylines = [s for s in storylines if s["entries"]]
     stats["options"] = apply_options([x for s in storylines for e in s["entries"] for x in e["scenes"]], options or {})
 
@@ -837,6 +915,15 @@ def build(lsb, extra=None, options=None):
 def lua_str(s):
     s = s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
     return '"' + "".join(c if " " <= c else " " for c in s) + '"'
+
+
+def places(scene):
+    """Every (zone, event) a plain scene is heard as: each of its zones, and each of its copies' (the same scene
+    under another event id). What vana-client-spoken reads for where a storyline's lines are."""
+    out = [(z, scene["event"]) for z in scene.get("zones") or [scene["zone"]]]
+    for c in scene.get("copies") or []:
+        out += [(z, c["event"]) for z in c["zones"]]
+    return out
 
 
 def plain_scenes(scene):
@@ -906,7 +993,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--lsb", required=True, help="the LandSandBoat clone")
     ap.add_argument("--out", required=True, help="the Lua file to write")
-    ap.add_argument("--extra", help="extra-scenes.json: hand-kept scenes the scripts do not name")
+    ap.add_argument("--overrides", help="scene-overrides.json: hand-kept scenes the scripts do not name")
     ap.add_argument("--options", help="event-options.json: which start values change what a scene says")
     ap.add_argument("--computed", help="write here, ZONE:EVENT a line, the scenes the scripts start with a value "
                                        "they work out: what to ask event_options.py about")
@@ -918,7 +1005,7 @@ def main():
         with open(a.options, encoding="utf-8") as f:
             options = json.load(f)
     try:
-        cat, stats = build(a.lsb, load_extra(a.extra), options)
+        cat, stats = build(a.lsb, load_overrides(a.overrides), options)
     except ValueError as e:
         sys.exit(str(e))
     if a.computed:
@@ -941,8 +1028,8 @@ def main():
           f"{stats['files']} files read)")
     if stats.get("options"):
         print(f"{stats['options']} scenes ask which option to play, from {a.options}")
-    if stats["extra"]:
-        print(f"{stats['extra']} scenes added from {a.extra}: ones the scripts do not name")
+    if stats["overrides"]:
+        print(f"{stats['overrides']} scenes added from {a.overrides}: ones the scripts do not name")
     print(f"left out: {stats['computed']} calls whose event id is not a number in the source, "
           f"{stats['no_zone']} outside a zone's table")
 
