@@ -216,7 +216,7 @@ local small = {
   by_zone = {
     [245] = { { zone = 245, event = 10120, label = "Waypoint, onTrigger", source = "Seekers of Adoulin: 1-3", variants = { { params = {} } } } },
     [257] = { { zone = 257, event = 1500, label = "Ploh Trishbahk, onTrigger", source = "Seekers of Adoulin: 1-7",
-        pos = { 100.58, -40.15, -63.83, 128 }, variants = { { params = {} } } },
+        pos = { 100.58, -40.15, -63.83, 128 }, variants = { { params = {}, text_table = 0 } } },
       { zone = 257, event = 4, label = "Inthius, onTrigger", source = "", variants = { { params = { 0, 0, 7 } } } } },
     [261] = { { zone = 261, event = 3, label = "", source = "", variants = { { params = {} } } } },
   },
@@ -366,6 +366,10 @@ sent, world.zone, world.pos = {}, 257, { x = 0, y = 0, z = 0 }
 cs("play", "257", "1500")
 check(sent[1] == "/say !pos 99.080 -40.150 -63.830", "a typed play stands by the NPC: " .. tostring(sent[1]))
 advance(12)
+local typed_cs
+for _, line in ipairs(sent) do typed_cs = line:find("^/say !cs ") and line or typed_cs end
+check(which ~= "small" or typed_cs == "/say !cs 1500 0 0 0 0 0 0 0 0 0",
+  "and with no table typed is started with the catalogue's: " .. tostring(typed_cs))
 world.zone = 261
 
 -- An event that never begins.

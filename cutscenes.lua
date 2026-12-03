@@ -778,7 +778,25 @@ local function place(zone, event)
   end
 end
 
--- A playable from a zone, an event and the words after them (up to 8 parameters, then the text table).
+-- The text table the catalogue's scripts start this event with, when every start it lists names the same one.
+-- Such an event is in a shared file, not the zone's own (Aht Urhgan Whitegate's mission scenes, table 0), and
+-- started without its table the client finds nothing to play.
+local function table_of(zone, event)
+  local c = catalogue()
+  local found
+  for _, s in ipairs(c and c.by_zone[zone] or {}) do
+    if s.event == event then
+      for _, v in ipairs(s.variants or {}) do
+        if v.text_table == nil or (found ~= nil and found ~= v.text_table) then return nil end
+        found = v.text_table
+      end
+    end
+  end
+  return found
+end
+
+-- A playable from a zone, an event and the words after them (up to 8 parameters, then the text table). With no
+-- table typed the catalogue's is used.
 local function typed(zone, event, words)
   local z, e = tonumber(zone), tonumber(event)
   local rest, bad = numbers(words or "")
@@ -787,6 +805,7 @@ local function typed(zone, event, words)
   end
   local p = { zone = math.floor(z), event = math.floor(e), params = {}, text_table = rest[9] }
   for i = 1, math.min(#rest, 8) do p.params[i] = rest[i] end
+  if p.text_table == nil then p.text_table = table_of(p.zone, p.event) end
   local label
   p.pos, label = place(p.zone, p.event)
   p.name = ("%s %d: %s"):format(zone_name(p.zone), p.event, label and label ~= "" and label or "(typed)")
