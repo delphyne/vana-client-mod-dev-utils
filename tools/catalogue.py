@@ -642,10 +642,21 @@ def load_overrides(path):
                     raise ValueError(f"{path}: {e.get('name')!r}: a scene needs a zone (or zones) and an event, "
                                      f"and its params, as numbers: {s!r}")
                 label = (s.get("label") or "") + (" (optional)" if s.get("optional") else "")
+                questions = s.get("questions") or {}
+                if not (isinstance(questions, dict) and all(k.isdigit() and 1 <= int(k) <= 8 and isinstance(v, str) and v
+                                                            for k, v in questions.items())):
+                    raise ValueError(f"{path}: {e.get('name')!r}: questions names parameters 1 to 8: {s!r}")
+                questions = {int(k) - 1: v for k, v in questions.items()}
+                pos = s.get("pos")
+                if pos is not None and not (isinstance(pos, list) and len(pos) in (3, 4)
+                                            and all(type(v) in (int, float) for v in pos)):
+                    raise ValueError(f"{path}: {e.get('name')!r}: pos is [x, y, z] or [x, y, z, rotation]: {s!r}")
                 # `copies` (the same scene under another event id) are not listed: the browser plays the scene
                 return {"zone": where[0], "zones": list(where) if len(where) > 1 else None,
                         "event": s["event"], "label": label, "pos": None, "ask": bool(s.get("options")),
                         "rehome": bool(s.get("rehome")),
+                        "said": {"pos": (list(pos) + [0])[:4] if pos else None, "optional": bool(s.get("optional")),
+                                 "label": s.get("label") or "", "questions": questions},
                         "copies": [{"event": c.get("event"), "zones": c.get("zones") or [c.get("zone")]}
                                    for c in s.get("copies") or []],
                         "variants": [{"params": list(o.get("params") or []), "text_table": None,
@@ -718,10 +729,25 @@ def merge_overrides(storylines, overrides, file="scene-overrides.json"):
                                 return e["scenes"].pop(i)
                 return None
 
+            def lay(scripted, s):
+                """The scene to list for the file's `s`: the scripts' own when they have it (its place, its
+                parameters, its options), with the label, optional mark and place the file gives laid over."""
+                said = s.pop("said", None) or {}
+                if said.get("pos"):   # where to stand, when the scripts' place for it (its NPC's) is wrong
+                    (scripted or s)["pos"] = said["pos"]
+                if scripted:
+                    if said.get("questions"):
+                        scripted["questions"] = said["questions"]
+                    if said.get("label"):
+                        scripted["label"] = said["label"]
+                    if said.get("optional"):
+                        scripted["label"] += " (optional)"
+                return scripted or s
+
             for s in scenes:
                 if s.get("either"):   # the scripts list each way's scenes as if all were seen: into their ways
                     for way in s["either"]:
-                        way["scenes"] = [take(sub["zone"], sub["event"]) or sub for sub in way["scenes"]]
+                        way["scenes"] = [lay(take(sub["zone"], sub["event"]), sub) for sub in way["scenes"]]
                         for sub in way["scenes"]:
                             sub.pop("rehome", None)
                     first = s["either"][0]["scenes"][0]
@@ -744,7 +770,7 @@ def merge_overrides(storylines, overrides, file="scene-overrides.json"):
                             if not s["ask"]:
                                 s["variants"] = [dict(v, label="") for v in moved["variants"]]
                     s.pop("rehome", None)
-                    run.append(scripted or s)
+                    run.append(lay(scripted, s))
                     added += scripted is None
             where = len(entry["scenes"]) if at[0] is None else at[0]
             entry["scenes"][where:where] = run
@@ -792,14 +818,41 @@ def worked_out(args):
 OPTION_LIMIT = 8
 
 
-def apply_options(scenes, options):
+YES_NO = re.compile(r"^(?P<when>.+?)\s+and\s+(?P<yes>-?\d+)\s+or\s+(?P<no>-?\d+)$", re.S)
+
+
+def meanings(name, script=None):
+    """What the numbers of a worked-out value mean, where the script says: {number: "yes" | "no"} for a value
+    that is `<condition> and 1 or 0`, written in the call or as the `local` the call names (`script` is the
+    file's text). Empty when the script works the value out another way, or in two ways that disagree."""
+    def yes_no(expr):
+        m = YES_NO.match(re.sub(r"\s*--.*$", "", expr).strip())
+        return {int(m.group("yes")): "yes", int(m.group("no")): "no"} if m else {}
+
+    expr = name.strip()
+    if script and re.fullmatch(r"[A-Za-z_]\w*", expr):
+        found = [yes_no(d) for d in re.findall(r"\blocal\s+" + re.escape(expr) + r"\s*=\s*(.+)", script)]
+        # defined several times in one file (a start a zone): taken only when every one gives the same numbers
+        return found[0] if found and all(f == found[0] for f in found) else {}
+    return yes_no(expr)
+
+
+def option_label(value, says, means):
+    """An option as the browser lists it: what the number means when the script says ("yes", "no"), else the
+    number, and the line it leads to. A number the event tests but the script never sends says so."""
+    word = means.get(value) or (f"{value} (the scripts never send it)" if means else str(value))
+    return word + (f': "{says}"' if says else "")
+
+
+def apply_options(scenes, options, script=None):
     """Where the scripts start a scene with a value they work out, and the event's own code says that value
     changes what is said (data/event-options.json, made by vana-client-spoken's tools/event_options.py from the
     game's files: {"zone:event": {"params": [{param, values: [{value, says}]}]}}), the scene asks. It gets
     `asks`, one question a worked-out parameter ({index, name: the script's expression, values: [{value,
     label}]}), and its variants become every combination of the answers, on top of the numbers the script
     fixes. A parameter the event tests but the script never varies is not asked about. A scene the hand-kept
-    file already gave options keeps them. Returns how many scenes took options."""
+    file already gave options keeps them. `script` is the text of the file the scenes are from, when they are
+    from one: it says what the numbers mean (`meanings`). Returns how many scenes took options."""
     n = 0
     for top in scenes:
         for s in plain_scenes(top):
@@ -808,8 +861,13 @@ def apply_options(scenes, options):
             if not found or start is None or s.get("ask"):
                 continue
             names = worked_out(start["args"])
-            asks = [{"index": p["param"], "name": names[p["param"]],
-                     "values": [{"value": v["value"], "label": str(v["value"]) + (f': "{v["says"]}"' if v["says"] else "")}
+            # a question the hand-kept file names is one where the script's own name says the wrong thing of this
+            # event (it sends a yes or no where the event tests for another number): the numbers stand as they are
+            ours = s.pop("questions", None) or {}
+            asks = [{"index": p["param"], "name": ours.get(p["param"]) or names[p["param"]],
+                     "values": [{"value": v["value"],
+                                 "label": option_label(v["value"], v["says"], {} if p["param"] in ours
+                                                       else meanings(names[p["param"]], script))}
                                 for v in p["values"]]}
                     for p in found if p["param"] in names]
             if not asks:
@@ -871,7 +929,10 @@ def build(lsb, overrides=None, options=None):
     storylines = [s for s in storylines if s]
     stats["overrides"] = merge_overrides(storylines, overrides or {})
     storylines = [s for s in storylines if s["entries"]]
-    stats["options"] = apply_options([x for s in storylines for e in s["entries"] for x in e["scenes"]], options or {})
+    stats["options"] = 0
+    for e in (e for s in storylines for e in s["entries"]):
+        path = os.path.join(scripts, e["file"]) if e.get("file") else None
+        stats["options"] += apply_options(e["scenes"], options or {}, read(path) if path and os.path.isfile(path) else None)
 
     zone_names, by_zone = {}, {}
     zdir = os.path.join(scripts, "zones")

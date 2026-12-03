@@ -395,7 +395,7 @@ class OverridesTest(unittest.TestCase):
             {"name": "2-25 Wisdom", "file": "missions/rov/2_25_Wisdom.lua", "scenes": [scripted]}]}]
         extra = self.overrides({
             "missions/rov": [
-                {"name": "2-25 Wisdom", "scenes": [{"zone": 257, "event": 1, "label": "ours"},
+                {"name": "2-25 Wisdom", "scenes": [{"zone": 257, "event": 1, "label": "ours", "optional": True, "pos": [1, 2, 3]},
                                                     {"zone": 257, "event": 2, "label": "after it"}]},
                 {"name": "3-4 The Crucible", "note": "the first cutscene is not known",
                  "scenes": [{"zone": 261, "event": 34, "label": "Iroha and Balamor", "params": [1, 0, 2],
@@ -403,8 +403,11 @@ class OverridesTest(unittest.TestCase):
             "quests/adoulin": [{"name": "A Quest", "scenes": [{"zone": 257, "event": 9}]}]})
         self.assertEqual(cat.merge_overrides(lines, extra), 3)
         rov = lines[0]["entries"]
-        self.assertEqual([s["label"] for s in rov[0]["scenes"]], ["scripted", "after it"],
-                         "a scene the scripts have is left as they give it")
+        self.assertEqual([s["label"] for s in rov[0]["scenes"]], ["ours (optional)", "after it"],
+                         "a scene the scripts have takes the file's label and its optional mark")
+        self.assertEqual([s["pos"] for s in rov[0]["scenes"]], [[1, 2, 3, 0], None], "and where to stand, when given")
+        self.assertIs(rov[0]["scenes"][0], scripted, "but is otherwise the scripts' scene: its parameters, its options")
+        self.assertNotIn("said", rov[0]["scenes"][1])
         self.assertEqual(rov[1], {"name": "3-4 The Crucible", "file": "scene-overrides.json", "scenes": [
             {"zone": 261, "zones": None, "event": 34, "label": "Iroha and Balamor", "pos": None, "ask": False,
              "copies": [], "variants": [{"params": [1, 0, 2], "text_table": None, "args": None, "label": ""}]}]})
@@ -519,6 +522,29 @@ class OverridesTest(unittest.TestCase):
         text = cat.lua_scene(worked)
         self.assertIn('ask=true,base={0,0,0,0,0,0,0,0},asks={{index=7,name="isLionGhost",values={{value=1,label="1: \\"Our world.\\""},', text)
 
+    def test_a_yes_or_no_value_is_listed_by_what_it_means(self):
+        script = "local promathia = 3\nlocal metTenzen = (promathia >= 5) and 1 or 0 -- see 1-18\nlocal twice = a and 1 or 0\nlocal twice = a and 2 or 0\nlocal same = a and 1 or 0\nlocal same = b and 1 or 0\n"
+        self.assertEqual(cat.meanings("metTenzen", script), {1: "yes", 0: "no"})
+        self.assertEqual(cat.meanings("player:hasJob(0) and 1 or 0"), {1: "yes", 0: "no"}, "written in the call")
+        self.assertEqual(cat.meanings("promathia", script), {}, "worked out another way")
+        self.assertEqual(cat.meanings("twice", script), {}, "defined two ways: not guessed at")
+        self.assertEqual(cat.meanings("same", script), {1: "yes", 0: "no"}, "defined twice with the same numbers")
+        self.assertEqual(cat.meanings("elsewhere", script), {})
+        s = {"zone": 252, "zones": None, "event": 279, "label": "x", "pos": None, "ask": False,
+             "variants": [{"params": [], "text_table": None, "args": "{[7] = metTenzen }", "label": ""}]}
+        found = {"252:279": {"params": [{"param": 7, "values": [{"value": 0, "says": "I see."}, {"value": 2, "says": "Word is."},
+                                                               {"value": 1, "says": "Are you certain?"}]}]}}
+        cat.apply_options([s], found, script)
+        self.assertEqual([v["label"] for v in s["asks"][0]["values"]],
+                         ['no: "I see."', '2 (the scripts never send it): "Word is."', 'yes: "Are you certain?"'])
+        # a question the hand-kept file names: the script's name says the wrong thing of this event
+        s = dict(s, ask=False, questions={7: "eighth value"},
+                 variants=[{"params": [], "text_table": None, "args": "{[7] = metTenzen }", "label": ""}])
+        cat.apply_options([s], found, script)
+        self.assertEqual((s["asks"][0]["name"], [v["label"] for v in s["asks"][0]["values"]]),
+                         ("eighth value", ['0: "I see."', '2: "Word is."', '1: "Are you certain?"']))
+        self.assertNotIn("questions", s)
+
     def test_the_values_a_call_works_out(self):
         self.assertEqual(cat.worked_out("{[7] = isLionGhost }"), {7: "isLionGhost"})
         self.assertEqual(cat.worked_out("{[0] = param0,[1] = 3, text_table = 0 }"), {0: "param0"})
@@ -549,8 +575,10 @@ class OverridesTest(unittest.TestCase):
         extra = cat.load_overrides(os.path.join(HERE, "..", "..", "scene-overrides.json"))
         self.assertEqual([name for name, _ in extra["rov"]],
                          ["1-1 Rhapsodies of Vana'diel", "1-2 Resonance", "1-3 Emissary from the Seas", "1-4 Set Free",
-                          "1-5 The Beginning", "1-7 The Path Untraveled", "1-11 A Land After Time",
-                          "1-12 Fate's Call", "2-7 Ever Forward", "3-4 The Crucible"])
+                          "1-5 The Beginning", "1-6 Flames of Prayer", "1-7 The Path Untraveled", "1-8 At Heaven's Door",
+                          "1-10 Eddies of Despair (I)", "1-11 A Land After Time", "1-12 Fate's Call",
+                          "1-13 What Lies Beyond", "1-14 The Ties that Bind", "1-15 Impurity", "1-16 The Lost Avatar",
+                          "1-17 Volto Oscuro", "1-18 Ring My Bell", "2-7 Ever Forward", "3-4 The Crucible"])
         ways = extra["rov"][3][1][0]["either"]
         self.assertEqual([(w["label"], [(s["zone"], s["event"]) for s in w["scenes"]]) for w in ways],
                          [("Selbina: Abelard", [(248, 178), (248, 181)]), ("Mhaura: Ekokoko", [(249, 370), (249, 373)])])

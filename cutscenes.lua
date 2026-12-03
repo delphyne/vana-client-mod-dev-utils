@@ -522,7 +522,12 @@ local function play(scenes, title)
             -- 2026-12-02: "link the other redundant options, too -- like is lion a ghost?").
             local params = { table.unpack(scene.base) }
             for _, a in ipairs(scene.asks) do
-              local key = "value " .. a.name
+              -- The same name with other numbers to choose from is another question (an event may read the
+              -- value its own way), so the numbers are part of what is remembered.
+              local nums = {}
+              for n, v in ipairs(a.values) do nums[n] = v.value end
+              table.sort(nums)
+              local key = "value " .. a.name .. " " .. table.concat(nums, " ")
               if chosen[key] == nil then
                 local labels = {}
                 for n, v in ipairs(a.values) do labels[n] = clip(v.label, 60) end

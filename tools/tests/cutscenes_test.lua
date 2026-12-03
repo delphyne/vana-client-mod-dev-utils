@@ -191,6 +191,10 @@ local small = {
         asks = { { index = 7, name = "isLionGhost", values = { { value = 0, label = "0" }, { value = 1, label = "1" } } },
                  { index = 6, name = "rank6", values = { { value = 1, label = "1" }, { value = 0, label = "0" } } } },
         variants = { { params = { 5 }, label = "x" }, { params = { 5, 0, 0, 0, 0, 0, 0, 1 }, label = "y" } } } } },
+    { name = "1-11", file = "c", scenes = {
+      { zone = 261, event = 4, label = "again", ask = true, base = { 0, 0, 0, 0, 0, 0, 0, 0 },
+        asks = { { index = 7, name = "isLionGhost", values = { { value = 63, label = "63" }, { value = 0, label = "0" } } } },
+        variants = { { params = { 0, 0, 0, 0, 0, 0, 0, 63 }, label = "x" }, { params = {}, label = "y" } } } } },
   } }, { id = "rov", name = "Rhapsodies of Vana'diel", kind = "mission", entries = {
     { name = "1-4 Set Free", file = "z", scenes = {
       { zone = 245, event = 178, label = "The trade", choice = "town", variants = { { params = {} } }, either = {
@@ -584,7 +588,14 @@ if which == "small" then
   spawn(q.answer, 2)
   advance(12)
   check(sent[2] and sent[2]:find("^/say !cs 63 5 0 0 0 0 0 0 1"), "and takes the first answer with the number the script fixes: " .. tostring(sent[2]))
-  check(world.prompt == nil, "isLionGhost was asked once")
+  -- The same name with other numbers is another question: this event tests the value for 63, so the 1 answered
+  -- above says nothing of it, and its own answer is not carried on either.
+  check(world.prompt and said[#said]:find("4 again: isLionGhost?", 1, true) and table.concat(world.prompt.buttons, " | ") == "63 | 0",
+    "isLionGhost with the same numbers was asked once; with other numbers it is asked again: " .. said[#said])
+  q, world.prompt = world.prompt, nil
+  spawn(q.answer, 1)
+  advance(12)
+  check(sent[3] and sent[3]:find("^/say !cs 4 0 0 0 0 0 0 0 63"), "and plays with its own answer: " .. tostring(sent[3]))
   advance(20)
 end
 

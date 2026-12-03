@@ -19,6 +19,12 @@
   "eithers of one decision the same `choice` name and their ways the same order: asked once, a queue keeps to it.",
   "An entry's scenes are in the order they play. Naming a scene the scripts already list (zone and event) puts",
   "it in that order: the scripts' own order is the order of their file, which is not always the story's.",
+  "For a scene the scripts list, the file may also give a label, optional, and pos ([x, y, z, rotation]: where",
+  "the browser stands the player, when the place the scripts give, that of the scene's NPC or door, is wrong).",
+  "questions ({\"8\": \"name\"}, parameters counted from 1) on such a scene: our name for a value the browser asks",
+  "about, where the script's own name says the wrong thing of this event. The numbers are then listed as they are.",
+  "A label says how the scene is started (Talk to, Trade to, Examine, On entering) and nothing of what happens",
+  "in it: the browser is used by someone playing the story for the first time.",
   "Options need writing here only for a scene the scripts do not list. For one they start with a value they",
   "work out, make catalogue reads the options from the event's own code.",
   "rehome (true) on a scene: the scripts list it under another mission or quest, wrongly; it is taken out of",
@@ -46,11 +52,11 @@
        240,
        241
       ],
-      "label": "Start Rhapsodies of Vana'diel? Then Iroha arrives in the year 898",
+      "label": "On entering a home city (asks whether to begin)",
       "options": [
        {
         "params": [],
-        "label": "with the prompt (Yes plays the cutscene, Maybe later ends it)"
+        "label": "With the prompt (Yes plays the cutscene, Maybe later ends it)"
        },
        {
         "params": [
@@ -59,7 +65,7 @@
          0,
          1
         ],
-        "label": "straight to the cutscene, no prompt"
+        "label": "Straight to the cutscene, no prompt"
        }
       ],
       "note": "It sends an event update (option 0) and waits for the answer; then the prompt is shown only when the fourth parameter is 0. LandSandBoat starts it with no parameters and does not answer the update, so the parameters it was started with stand. The second option is read from the event's code and has not been played."
@@ -71,24 +77,26 @@
     "note": "The player zones into Selbina or Mhaura in 1-2 and is on that town's path until 1-4 ends: LandSandBoat's scripts keep it in the mission status (1 Selbina, 2 Mhaura). The scenes differ in who speaks and what is said, so a pack needs both. From the user, 2026-12-02 (1-2), and the scripts (1-3, 1-4).",
     "scenes": [
      {
-      "label": "Arriving in Selbina or in Mhaura",
+      "label": "On entering Selbina or Mhaura",
       "choice": "rov-selbina-or-mhaura",
       "either": [
        {
-        "label": "Selbina: Esteban",
+        "label": "Selbina",
         "scenes": [
          {
           "zone": 248,
-          "event": 176
+          "event": 176,
+          "label": "On entering Selbina"
          }
         ]
        },
        {
-        "label": "Mhaura: Marilionne",
+        "label": "Mhaura",
         "scenes": [
          {
           "zone": 249,
-          "event": 368
+          "event": 368,
+          "label": "On entering Mhaura"
          }
         ]
        }
@@ -101,7 +109,7 @@
     "note": "The player zones into Selbina or Mhaura in 1-2 and is on that town's path until 1-4 ends: LandSandBoat's scripts keep it in the mission status (1 Selbina, 2 Mhaura). The scenes differ in who speaks and what is said, so a pack needs both. From the user, 2026-12-02 (1-2), and the scripts (1-3, 1-4).",
     "scenes": [
      {
-      "label": "The town's leader, on the path 1-2 chose",
+      "label": "Talk to the town's leader",
       "choice": "rov-selbina-or-mhaura",
       "either": [
        {
@@ -109,7 +117,8 @@
         "scenes": [
          {
           "zone": 248,
-          "event": 14
+          "event": 14,
+          "label": "Talk to Naillina"
          }
         ]
        },
@@ -118,7 +127,8 @@
         "scenes": [
          {
           "zone": 249,
-          "event": 50
+          "event": 50,
+          "label": "Talk to Numi Adaligo"
          }
         ]
        }
@@ -131,7 +141,7 @@
     "note": "The player zones into Selbina or Mhaura in 1-2 and is on that town's path until 1-4 ends: LandSandBoat's scripts keep it in the mission status (1 Selbina, 2 Mhaura). The scenes differ in who speaks and what is said, so a pack needs both. From the user, 2026-12-02 (1-2), and the scripts (1-3, 1-4).",
     "scenes": [
      {
-      "label": "The trade and what follows, on the path 1-2 chose",
+      "label": "Trade to the townsperson, then talk again",
       "choice": "rov-selbina-or-mhaura",
       "either": [
        {
@@ -139,11 +149,13 @@
         "scenes": [
          {
           "zone": 248,
-          "event": 178
+          "event": 178,
+          "label": "Trade to Abelard"
          },
          {
           "zone": 248,
-          "event": 181
+          "event": 181,
+          "label": "Talk to Abelard afterwards"
          }
         ]
        },
@@ -152,11 +164,13 @@
         "scenes": [
          {
           "zone": 249,
-          "event": 370
+          "event": 370,
+          "label": "Trade to Ekokoko"
          },
          {
           "zone": 249,
-          "event": 373
+          "event": 373,
+          "label": "Talk to Ekokoko afterwards"
          }
         ]
        }
@@ -169,7 +183,7 @@
     "note": "The first scene is on the path 1-2 chose: LandSandBoat's script gives Pacomart's to mission status 1 (Selbina) and Tonasav's to 2 (Mhaura). Then Norg: Heillal (281), then the door (276), whose end completes the mission; the script's file lists those two the other way round. From the user, 2026-12-02.",
     "scenes": [
      {
-      "label": "Setting out for Norg, on the path 1-2 chose",
+      "label": "Talk to the townsperson",
       "choice": "rov-selbina-or-mhaura",
       "either": [
        {
@@ -177,7 +191,8 @@
         "scenes": [
          {
           "zone": 248,
-          "event": 179
+          "event": 179,
+          "label": "Talk to Pacomart"
          }
         ]
        },
@@ -186,7 +201,8 @@
         "scenes": [
          {
           "zone": 249,
-          "event": 371
+          "event": 371,
+          "label": "Talk to Tonasav"
          }
         ]
        }
@@ -194,11 +210,24 @@
      },
      {
       "zone": 252,
-      "event": 281
+      "event": 281,
+      "label": "Talk to Heillal"
      },
      {
       "zone": 252,
-      "event": 276
+      "event": 276,
+      "label": "Examine the Oaken Door"
+     }
+    ]
+   },
+   {
+    "name": "1-6 Flames of Prayer",
+    "note": "Labels only: how the scene is started, with nothing of what happens in it (the user, 2026-12-03: no spoilers).",
+    "scenes": [
+     {
+      "zone": 252,
+      "event": 277,
+      "label": "Examine the Oaken Door"
      }
     ]
    },
@@ -207,7 +236,7 @@
     "note": "One scene, Lion at a shattered telepoint, with the same lines at all three; the player sees it at whichever they go to, and its end completes the mission. From the user, 2026-12-02. Its seventh and eighth parameters change some of Lion's lines (LandSandBoat passes the eighth, isLionGhost: 1 once The Celestial Nexus is done); the browser's options for them come from the event's code (make catalogue), not from this file.",
     "scenes": [
      {
-      "label": "Lion at a shattered telepoint",
+      "label": "Examine a Shattered Telepoint",
       "choice": "rov-shattered-telepoint",
       "either": [
        {
@@ -215,7 +244,8 @@
         "scenes": [
          {
           "zone": 108,
-          "event": 3
+          "event": 3,
+          "label": "Examine the Shattered Telepoint"
          }
         ]
        },
@@ -224,7 +254,8 @@
         "scenes": [
          {
           "zone": 102,
-          "event": 14
+          "event": 14,
+          "label": "Examine the Shattered Telepoint"
          }
         ]
        },
@@ -233,7 +264,8 @@
         "scenes": [
          {
           "zone": 117,
-          "event": 41
+          "event": 41,
+          "label": "Examine the Shattered Telepoint"
          }
         ]
        }
@@ -242,11 +274,38 @@
     ]
    },
    {
-    "name": "1-11 A Land After Time",
-    "note": "One scene (Lion, Iroha and Zeid) at a shattered telepoint, with the same lines at all three; the player sees it at whichever they go to, and its end completes the mission. From the user, 2026-12-02. It shares its choice with 1-7 only so that a queue asks for the telepoint once: in the game the two are chosen separately.",
+    "name": "1-8 At Heaven's Door",
+    "note": "Labels only: how the scene is started, with nothing of what happens in it (the user, 2026-12-03: no spoilers).",
     "scenes": [
      {
-      "label": "Lion, Iroha and Zeid at a shattered telepoint",
+      "zone": 126,
+      "event": 63,
+      "label": "Examine the Undulating Confluence"
+     }
+    ]
+   },
+   {
+    "name": "1-10 Eddies of Despair (I)",
+    "note": "Labels only: how the scene is started, with nothing of what happens in it (the user, 2026-12-03: no spoilers).",
+    "scenes": [
+     {
+      "zone": 126,
+      "event": 64,
+      "label": "Examine the Undulating Confluence"
+     },
+     {
+      "zone": 288,
+      "event": 1,
+      "label": "On entering Escha - Zi'Tah"
+     }
+    ]
+   },
+   {
+    "name": "1-11 A Land After Time",
+    "note": "One scene (Lion, Iroha and Zeid) at a shattered telepoint, with the same lines at all three; the player sees it at whichever they go to, and its end completes the mission. From the user, 2026-12-02. It shares its choice with 1-7 only so that a queue asks for the telepoint once: in the game the two are chosen separately. The scripts send their isLionGhost (0 or 1) as the eighth value, but this event tests that value for 63 and nothing else, so it is not Lion's-ghost here and a 1 plays as a 0. What 63 stands for is not known (six flags all set?). Named apart so a queue does not carry the answer of the real isLionGhost question into it, or out of it. Found 2026-12-03.",
+    "scenes": [
+     {
+      "label": "Examine a Shattered Telepoint",
       "choice": "rov-shattered-telepoint",
       "either": [
        {
@@ -254,7 +313,11 @@
         "scenes": [
          {
           "zone": 108,
-          "event": 4
+          "event": 4,
+          "label": "Examine the Shattered Telepoint",
+          "questions": {
+           "8": "eighth value (the event tests it for 63)"
+          }
          }
         ]
        },
@@ -263,7 +326,11 @@
         "scenes": [
          {
           "zone": 102,
-          "event": 15
+          "event": 15,
+          "label": "Examine the Shattered Telepoint",
+          "questions": {
+           "8": "eighth value (the event tests it for 63)"
+          }
          }
         ]
        },
@@ -272,7 +339,11 @@
         "scenes": [
          {
           "zone": 117,
-          "event": 42
+          "event": 42,
+          "label": "Examine the Shattered Telepoint",
+          "questions": {
+           "8": "eighth value (the event tests it for 63)"
+          }
          }
         ]
        }
@@ -298,8 +369,92 @@
        240,
        241
       ],
-      "label": "Iroha: the orb, and the first gate passed",
+      "label": "On entering a home city",
       "note": "Iroha alone, eight lines, the same in every zone; no branches and no parameters read."
+     }
+    ]
+   },
+   {
+    "name": "1-13 What Lies Beyond",
+    "note": "Order only: the scripts list 278 first, which is the order of their file. Comitiolus's scene (6) plays before Gilgamesh's (278). From the user, 2026-12-03.",
+    "scenes": [
+     {
+      "zone": 252,
+      "event": 6,
+      "label": "Talk to Comitiolus"
+     },
+     {
+      "zone": 252,
+      "event": 278,
+      "label": "Examine the Oaken Door"
+     }
+    ]
+   },
+   {
+    "name": "1-14 The Ties that Bind",
+    "note": "Labels only: how the scene is started, with nothing of what happens in it (the user, 2026-12-03: no spoilers).",
+    "scenes": [
+     {
+      "zone": 176,
+      "event": 34,
+      "label": "Examine the ???"
+     }
+    ]
+   },
+   {
+    "name": "1-15 Impurity",
+    "note": "Labels only: how the scene is started, with nothing of what happens in it (the user, 2026-12-03: no spoilers).",
+    "scenes": [
+     {
+      "zone": 123,
+      "event": 212,
+      "label": "Examine the ???"
+     }
+    ]
+   },
+   {
+    "name": "1-16 The Lost Avatar",
+    "note": "Labels only: how the scene is started, with nothing of what happens in it (the user, 2026-12-03: no spoilers).",
+    "scenes": [
+     {
+      "zone": 123,
+      "event": 213,
+      "label": "Examine the ???"
+     }
+    ]
+   },
+   {
+    "name": "1-17 Volto Oscuro",
+    "note": "Labels only: how the scene is started, with nothing of what happens in it (the user, 2026-12-03: no spoilers).",
+    "scenes": [
+     {
+      "zone": 252,
+      "event": 279,
+      "label": "Examine the Oaken Door"
+     }
+    ]
+   },
+   {
+    "name": "1-18 Ring My Bell",
+    "note": "From the user, 2026-12-03: 283 comes before 284 and is not always seen. LandSandBoat starts it at the Oaken Door when xi.rhapsodies.charactersAvailable is false (the user: the earth day has not turned, or the player is on one of the blocking Chains of Promathia missions).",
+    "scenes": [
+     {
+      "zone": 252,
+      "event": 283,
+      "optional": true,
+      "label": "Examine the Oaken Door before you may enter",
+      "pos": [
+       100.636,
+       -7.086,
+       -13.898,
+       128
+      ],
+      "note": "Two lines from Comitiolus, with no camera of its own, so the player stays where the browser stood them. The scripts place it at the door (101.969 -8.554 -12, facing 0), which stood the player on the wrong side; pos is Comitiolus's own place, as for 252:6. Not yet seen in the client."
+     },
+     {
+      "zone": 252,
+      "event": 284,
+      "label": "Examine the Oaken Door"
      }
     ]
    },
