@@ -295,10 +295,9 @@ check(world.event, "the scene runs")
 cs("stop")
 check(sent[2] == "/say !release", "stop releases the running event: " .. tostring(sent[2]))
 advance(2)
-check(sent[3] == "/say !zone 245", "then out of the zone: " .. tostring(sent[3]))
-advance(6)
-check(sent[4] == "/say !pos 99.080 -40.150 -63.830 257", "and back to where we stood: " .. tostring(sent[4]))
+check(sent[3] == "/say !pos 99.080 -40.150 -63.830 257", "then into the zone again where we stood: " .. tostring(sent[3]))
 advance(8)
+check(#sent == 3, "with no trip to another zone: " .. tostring(sent[4]))
 check(not world.event and world.zone == 257 and windows.cs.open, "and the window is back")
 
 -- In the zone but away from the NPC: !pos alone, then the scene.
@@ -355,8 +354,8 @@ advance(2)
 cs("skip")
 check(sent[2] == "/say !release", "skip releases")
 advance(20)
-check(sent[3] == "/say !zone 245" and sent[4] and sent[4]:find("^/say !pos .* 261$") and world.zone == 261,
-  "and goes out of the zone and back: " .. tostring(sent[4]))
+check(sent[3] and sent[3]:find("^/say !pos .* 261$") and #sent == 3 and world.zone == 261,
+  "and zones in again where we stood: " .. tostring(sent[3]))
 sent = {}
 cs("skip")
 check(#sent == 0 and said[#said]:find("no event", 1, true), "skip without an event does nothing")
@@ -399,8 +398,8 @@ check(table.concat(said, " | "):find("own event 879: ended, and marked as seen",
 advance(40)
 local lines = {}
 for i, line in ipairs(sent) do lines[i] = line:match("^/say (!%a+)") end
-check(table.concat(lines, " ") == "!cs !release !zone !pos !cs", "ours is stopped, the zone loaded again, ours asked for again: " .. table.concat(lines, " "))
-check(sent[5] == "/say !cs 7" and world.played == 7 and not world.event, "and it plays alone: " .. tostring(sent[5]))
+check(table.concat(lines, " ") == "!cs !release !pos !cs", "ours is stopped, the zone loaded again, ours asked for again: " .. table.concat(lines, " "))
+check(sent[4] == "/say !cs 7" and world.played == 7 and not world.event, "and it plays alone: " .. tostring(sent[4]))
 world.packets_ok = false
 
 -- Manual page.

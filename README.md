@@ -123,7 +123,9 @@ elsewhere, waits for the zone, says `!cs <event> ...`, and brings the window bac
   its doorway, and `!pos` puts you inside without crossing it. Walk out of the door and back in, then play the
   scene; the interior stays while you are near it.
 - A scene cut short leaves the client as the script had it (a black screen, the event's own area in place of the
-  zone), so skip and stop follow the `!release` with a trip to another zone and back.
+  zone), so skip and stop follow the `!release` with a zone-in into the same zone, at the place you stand. That
+  needs a vana-client that loads the zone again when an event's area is up (branch `fix-zone-in-event-area`); an
+  older one keeps the event's area, and `!zone` to another zone and back clears it.
 - Typing narrows whatever list is showing. A `/` is the game's: it opens the chat line for a command and the
   window lets go of the keys (it stays up; a click on it takes them again). The buttons under it play the last scene again, end the running scene
   and stop a queue.
@@ -132,7 +134,7 @@ elsewhere, waits for the zone, says `!cs <event> ...`, and brings the window bac
 | --- | --- |
 | `//cs play <zone> <event> [parameters...]` | Plays one event; up to 8 parameters, then the text table. It stands in front of the event's NPC first when the catalogue lists the event with one. |
 | `//cs again` | Plays the last one again (kept between sessions). |
-| `//cs skip` | Ends the running event (`!release`), then leaves the zone and comes back; a queue goes on with its next scene. |
+| `//cs skip` | Ends the running event (`!release`), then zones in again where you stand; a queue goes on with its next scene. |
 | `//cs stop` | The same, and the rest of a queue is dropped. |
 | `//cs speed <1-4>` | Events play this many times faster. |
 | `//cs auto [seconds\|off]` | Moves waiting dialogue on by itself after that long (3 seconds at first). Off when the mod loads. |

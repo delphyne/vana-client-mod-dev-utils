@@ -5,7 +5,7 @@
 --   //cs play <zone> <event> [parameters...]    plays one event (up to 8 parameters, then the text table), from
 --                              in front of its NPC when the catalogue lists the event with one
 --   //cs again                 plays the last one again
---   //cs skip                  ends the event that is running (!release), then leaves the zone and comes back,
+--   //cs skip                  ends the event that is running (!release), then zones in again where we stand,
 --                              which clears what a scene cut short leaves on screen; a queue goes on
 --   //cs stop                  the same, and the rest of a queue is dropped
 --   //cs speed <1-4>           events play this many times faster
@@ -306,21 +306,19 @@ local function near(x, z)
 end
 
 -- Puts the zone back after a scene cut short, which leaves the client as the script had it (a black screen, the
--- event's own area in place of the zone, hidden actors): out to another zone and back to where we stood. A zone
--- change to the zone we are in is not enough: the client keeps the scene it has loaded for it, the event's area
--- included (the workspace's bug list has both). True when we are back.
-local AWAY, AWAY_ALSO = 245, 246 -- Lower Jeuno, or Port Jeuno when that is where we are
+-- event's own area in place of the zone, hidden actors): a zone-in into the zone we are in, at the place we stand.
+-- The retail client's event end does not put any of that back either; its zone-in does, and so does vana-client's
+-- (one before the fix for "a zone change to the zone we are in keeps the event's area" keeps the event's area
+-- here). The client says nothing when it kept the scene it had (no area to clear, so no load and no zone_change),
+-- so that case is waited out. True when we are back.
+local RELOAD_WAIT = 15 -- seconds for the zone to load again; without an event area up nothing loads
 local function reload()
   local me, zone = game.player(), game.zone()
   local at = me and me.pos
   if not (at and zone) then return false end
-  local away = zone == AWAY and AWAY_ALSO or AWAY
-  if not gm(("!zone %d"):format(away)) then return false end
-  wait_until(function() return game.zone() == away end, ZONE_WAIT)
-  if game.zone() ~= away then return false end
-  sleep(2)
+  local zoned = run.zoned
   if not gm(("!pos %.3f %.3f %.3f %d"):format(at.x, at.y, at.z, zone)) then return false end
-  wait_until(function() return game.zone() == zone end, ZONE_WAIT)
+  wait_until(function() return run.zoned ~= zoned end, RELOAD_WAIT)
   if game.zone() ~= zone then return false end
   sleep(SETTLE)
   return true
@@ -587,7 +585,7 @@ local function skip()
   run.dirty = true
   local ok, err = pcall(function()
     if not gm("!release") then return end
-    say("!release, then out of the zone and back to clear what the scene left")
+    say("!release, then into the zone again to clear what the scene left")
     wait_until(function() return not game.event() end, 10)
     sleep(0.5)
     if not reload() then say("the zone did not load again: //cs play, or !zone, puts things right") end
