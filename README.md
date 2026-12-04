@@ -74,8 +74,12 @@ What to expect:
   only where they match that event, and they can change the character's missions and quests.
 - An event waits to start until the server has answered for every actor its script names. LSB's data lacks some
   that retail has (Ceizak Battlegrounds' event 34 uses one), so `make lsb-up` writes a server module with a blank
-  hidden NPC for each entity your game files name and LSB does not have (`tools/lsb-blanks.py`; 75 in 11 zones on
-  the December 2026 files, read from the game folder in your client's config, or `GAME=<.../FINAL FANTASY XI>`).
+  hidden NPC for each entity your game files name and LSB does not have (`tools/lsb-blanks.py`; read from the game
+  folder in your client's config, or `GAME=<.../FINAL FANTASY XI>`). The same module moves LSB's NPCs to the
+  indexes your game files have them at where LSB's are behind (nine zones on the December 2026 files, most of them
+  Seekers of Adoulin's outdoor zones), because an event plays each part on whatever the server has at the index
+  its script names: in Yorcia Weald, Arciela's scenes played on an unseen placeholder. Only NPCs are moved, not
+  monsters or the ids LSB's own scripts use, so those zones are right for watching events and not for playing in.
   The module is generated into `~/.cache/vana-cutscenes/modules`, not kept here. If `!cs` seems to do nothing, the
   client's log says `event 0x..: asking for N actors` every two seconds and `make lsb-logs S=map` names the entity.
 - A scene that the game starts on entering a zone is played as an ordinary event, and may differ a little.

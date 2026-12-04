@@ -42,7 +42,17 @@
   so use the Makefile's `$(COMPOSE)`). It adds a blank NPC for each entity id in retail's per-zone name file (DAT
   0x1a40 + zone, 0x150db + zone from 256) that LSB's `data/zones/<zone>/npcs.yaml` and `mobs.yaml` lack. Found
   2026-12-01: `!cs 34` in zone 261 started the event, the client asked for index 0x258 for ever, and the map log
-  said `Could not look up entity <600, 17846872>`. The module is read when xi_map starts: a new one needs
+  said `Could not look up entity <600, 17846872>`. **It also moves LSB's NPCs to the game files' indexes**
+  (2026-12-04; the user chose this over patching LSB for now, and means to send LSB proper fixes later with whatever
+  else of this kind turns up). An event names its actors by index, and where LSB's indexes are behind the game's the
+  part plays on the wrong NPC: Yorcia Weald (263) event 1 played Arciela (game 0x256, LSB 0x252) on a blank. `align`
+  lines the NPC names up with the game's name list (an offset per NPC, the same over long runs; a zone is moved only
+  when 3 more names line up than as it is) and each id an NPC moves to or from is written whole, with `null` for the
+  keys the NPC that was there had (LSB merges RFC 7396). Nine zones on LSB beb27485: the seven Adoulin outdoor zones
+  (offsets +1 to +4), Western Adoulin's last 13 and Legion B. Only `npcs.yaml` moves: monsters keep LSB's indexes,
+  and a zone's `IDs.lua` numbers then point at other NPCs, which is fine for playing events and wrong for play. A
+  zone whose move would land on LSB's monsters, or whose file has a line the reader does not know, is left and
+  named on stderr. Tests: `tools/tests/test_lsb_blanks.py`. The module is read when xi_map starts: a new one needs
   `make lsb-up` after `make lsb-down` (or the map container restarted), which drops a logged-in client's session.
 - `make catalogue` (`tools/catalogue.py`, tests in `tools/tests/`, run by `make check`) writes the git-ignored
   `data/catalogue.lua` for the cutscene browser from the clone's `scripts/missions`,
