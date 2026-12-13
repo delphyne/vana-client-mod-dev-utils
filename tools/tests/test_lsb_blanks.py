@@ -155,5 +155,17 @@ class Patch(unittest.TestCase):
         self.assertEqual((sorted(out), moved), ([Z + 2], 0))
 
 
+class Ship(unittest.TestCase):
+    YAML = "zone:\n  id: 105\n\ntransport:\n  # the airship\n  ship: {}\n  runs:\n    a_run:\n      every: 864\n"
+
+    def test_a_moved_ship_is_named_at_its_new_id(self):
+        text = self.YAML.format(Z + 0x1d5)
+        self.assertEqual(blanks.ship_patch(text, {Z + 0x1d5: Z + 0x1d6}), f"transport:\n  ship: {Z + 0x1d6}\n")
+
+    def test_a_ship_that_stays_and_a_zone_without_one_write_nothing(self):
+        self.assertEqual(blanks.ship_patch(self.YAML.format(Z + 0x1d5), {Z + 0x10: Z + 0x11}), "")
+        self.assertEqual(blanks.ship_patch("zone:\n  id: 105\n", {Z + 0x10: Z + 0x11}), "")
+
+
 if __name__ == "__main__":
     unittest.main()

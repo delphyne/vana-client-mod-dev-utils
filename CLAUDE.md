@@ -57,6 +57,11 @@
   map container whose module has changed since; with a client running it only says so, since the restart drops the
   session. Found 2026-12-13: the map server had been up since 12-04 on an older module, and Rala Waterways (258)
   event 0 played Yeggha Dolashi and Arciela on the wrong NPCs though the module on disk had them right.
+  After a restart it waits for the map server's "ready to work" line and fails without it. **A zone's `transport.ship`
+  (zone.yaml) names an NPC by id, and xi_map stops as it starts when that NPC is not there**, so the tool writes a
+  zone.yaml patch with the ship's new id for a zone whose ship moved (four on 2026-12-13: Batallia Downs,
+  Rolanberry Fields, Sauromugue Champaign, South Gustaberg; that day's first restart crash-looped on it). With the
+  game's files of that day 33 zones move, not the nine of 12-04.
 - `make catalogue` (`tools/catalogue.py`, tests in `tools/tests/`, run by `make check`) writes the git-ignored
   `data/catalogue.lua` for the cutscene browser from the clone's `scripts/missions`,
   `scripts/quests` and `scripts/zones`, without running Lua: a tokenizer and the stack of tables and functions around

@@ -202,6 +202,13 @@ lsb-up: lsb-image lsb-meshes lsb-blanks
 	   fi; \
 	   echo "the NPC module has changed since the map server started: starting it again"; \
 	   $(COMPOSE) restart map || exit 1; \
+	   n=0; until $(COMPOSE) logs --since 20s map 2>/dev/null | grep -q "map-server is ready to work"; do \
+	     n=$$((n + 1)); \
+	     if [ $$n -gt 45 ]; then \
+	       echo "The map server has not come up on the new module (make lsb-logs S=map says why)." >&2; exit 1; \
+	     fi; \
+	     sleep 2; \
+	   done; \
 	 fi; \
 	 $(COMPOSE) up --detach --wait && echo "$$sum" > "$(LSB_MODULES)/.loaded"
 	@echo
