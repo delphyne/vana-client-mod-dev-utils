@@ -52,8 +52,11 @@
   (offsets +1 to +4), Western Adoulin's last 13 and Legion B. Only `npcs.yaml` moves: monsters keep LSB's indexes,
   and a zone's `IDs.lua` numbers then point at other NPCs, which is fine for playing events and wrong for play. A
   zone whose move would land on LSB's monsters, or whose file has a line the reader does not know, is left and
-  named on stderr. Tests: `tools/tests/test_lsb_blanks.py`. The module is read when xi_map starts: a new one needs
-  `make lsb-up` after `make lsb-down` (or the map container restarted), which drops a logged-in client's session.
+  named on stderr. Tests: `tools/tests/test_lsb_blanks.py`. The module is read when xi_map starts, so `make lsb-up`
+  keeps the digest of the module the map server started on (`.loaded` in the modules folder) and restarts a running
+  map container whose module has changed since; with a client running it only says so, since the restart drops the
+  session. Found 2026-12-13: the map server had been up since 12-04 on an older module, and Rala Waterways (258)
+  event 0 played Yeggha Dolashi and Arciela on the wrong NPCs though the module on disk had them right.
 - `make catalogue` (`tools/catalogue.py`, tests in `tools/tests/`, run by `make check`) writes the git-ignored
   `data/catalogue.lua` for the cutscene browser from the clone's `scripts/missions`,
   `scripts/quests` and `scripts/zones`, without running Lua: a tokenizer and the stack of tables and functions around

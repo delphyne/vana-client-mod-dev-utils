@@ -186,8 +186,24 @@ catalogue: check-python lsb-clone
 	  fi; \
 	fi
 
+# The map server reads the module only when it starts, and `up` leaves a running one alone. So the module's digest
+# is kept beside it once a map server has started on it ($(LSB_MODULES)/.loaded), and a running map server whose
+# module has changed since (the game's files or LSB's data moved on) is started again. That drops a logged-in
+# client's session, so with a client running it is only said.
+MODULE_SUM = find "$(LSB_MODULES)/blanks" "$(LSB_MODULES)/init.txt" -type f -exec shasum {} + | sort -k2 | shasum | cut -d' ' -f1
 lsb-up: lsb-image lsb-meshes lsb-blanks
-	$(COMPOSE) up --detach --wait
+	@sum=$$($(MODULE_SUM)); \
+	 if [ -n "$$($(COMPOSE) ps --quiet --status running map 2>/dev/null)" ] && \
+	    [ "$$sum" != "$$(cat "$(LSB_MODULES)/.loaded" 2>/dev/null)" ]; then \
+	   if pgrep -x vana-client >/dev/null; then \
+	     echo "The NPC module has changed since the map server started, and events may play on the wrong NPCs." >&2; \
+	     echo "Close vana-client and run make lsb-up again to start the map server on the new one." >&2; \
+	     exit 0; \
+	   fi; \
+	   echo "the NPC module has changed since the map server started: starting it again"; \
+	   $(COMPOSE) restart map || exit 1; \
+	 fi; \
+	 $(COMPOSE) up --detach --wait && echo "$$sum" > "$(LSB_MODULES)/.loaded"
 	@echo
 	@echo "The server is up on 127.0.0.1. make lsb-play starts the client logged in to it; make lsb-down stops it."
 
