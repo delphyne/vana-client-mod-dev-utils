@@ -11,7 +11,7 @@ ALLOWED=" hud math settings game storage pcall ipairs pairs chat clock ui tonumb
  actions sleep sleep_frames wait_until "
 ALLOWED=" $(echo $ALLOWED) " # one space between names, the line breaks included
 bad=0
-for file in init.lua cutscenes.lua; do
+for file in init.lua cutscenes.lua audiotest.lua; do
   for name in $("$LUAC" -l -l -p "$file" | grep -E '(GET|SET)TABUP.*_ENV "' | grep -o '_ENV "[A-Za-z_][A-Za-z_0-9]*"' \
                 | sed 's/_ENV "\(.*\)"/\1/' | sort -u); do
     case "$ALLOWED" in
@@ -20,5 +20,5 @@ for file in init.lua cutscenes.lua; do
     esac
   done
 done
-[ "$bad" = 0 ] && echo "init.lua, cutscenes.lua: globals ok"
+[ "$bad" = 0 ] && echo "init.lua, cutscenes.lua, audiotest.lua: globals ok"
 exit "$bad"

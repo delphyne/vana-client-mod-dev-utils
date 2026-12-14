@@ -5,3 +5,4 @@ data/computed-scenes.txt
 data/event-options.json
 data/event-options.log
 __pycache__/
+sounds/audiotest/

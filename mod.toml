@@ -1,6 +1,6 @@
 id = "mod-dev-utils"
 name = "Mod Dev Utils"
-version = "1.6.2"
+version = "1.7.0"
 description = "Tools for writing mods: a screenshot of the whole game window with every visible UI element, an FPS counter, a log of what events (cutscenes, NPC talks) do, and a cutscene browser for a private server."
 authors = ["delphyne"]
 permissions = ["actions", "packets.write"]
@@ -26,6 +26,21 @@ args = ""
 [commands.evlog]
 help = "Turns the event log on or off: each cutscene's or NPC talk's start, end, message pages and menus, in the chat log. With a note, prints the note as a mark instead."
 args = "[note]"
+
+[commands.audiotest]
+help = "Checks for the mods' sound handles (audio.play, audio.stop, sound_end): each step plays test tones, says what to expect and reports how each sound ended. Needs make audiotest-sounds first."
+args = "[step]"
+forms = [
+  { args = "one", help = "A 2 s tone that runs out; also the check with Sound Effect Channels at 1." },
+  { args = "stop", help = "A 10 s tone stopped after 2 s." },
+  { args = "share [n]", help = "n 60 s tones at once (8): the mods keep half of Sound Effect Channels. 20 inside a cutscene checks the limit falling at its end." },
+  { args = "long [10|30|60]", help = "One long tone, for the effects slider, a cutscene, a mod reload or a logout." },
+  { args = "chain", help = "Two lines, the second started when the first has finished." },
+  { args = "burst [n]", help = "n short sounds asked for in one frame (70)." },
+  { args = "vol <0-100>", help = "Sets every test sound still playing to that volume." },
+  { args = "stopall", help = "Stops every test sound." },
+  { args = "report", help = "How each step's sounds have ended so far." },
+]
 
 [commands.cs]
 help = "Opens or closes the cutscene browser: plays any event on a private server (LandSandBoat) with its GM commands."

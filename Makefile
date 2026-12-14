@@ -2,6 +2,7 @@
 #
 #   make install      check the mod, then link this folder into vana-client's mods folder as "mod-dev-utils"
 #   make uninstall    remove that link
+#   make audiotest-sounds  write the tones /audiotest plays into sounds/audiotest (git-ignored)
 #   make check        Lua syntax (with luac, if installed) and mod.toml's rules (tools/check.py)
 #
 # A LandSandBoat server on this machine, for playing any cutscene with GM commands (README, "A local server"):
@@ -58,13 +59,14 @@ LSB_CLIENT = $(PYTHON) -I tools/lsb-client.py --dir "$(CLIENT_DIR)" --bin "$(CLI
              $(foreach k,race face size job nation,$(if $($(k)),--$(k) $($(k))))
 
 .DEFAULT_GOAL := help
-.PHONY: help install uninstall check check-python catalogue \
+.PHONY: help install uninstall check check-python catalogue audiotest-sounds \
         lsb-up lsb-down lsb-ps lsb-logs lsb-pull lsb-build lsb-wipe lsb-docker lsb-clone lsb-image lsb-meshes gm lsb-play lsb-client lsb-blanks
 
 help:
 	@echo "make install     check the mod, then link it into $(MODS_DIR) as '$(MOD_NAME)'"
 	@echo "make uninstall   remove that link"
 	@echo "make check       Lua syntax and mod.toml's rules"
+	@echo "make audiotest-sounds  the tones /audiotest plays (sounds/audiotest, git-ignored)"
 	@echo
 	@echo "A LandSandBoat server on this machine (Docker), for playing cutscenes with GM commands:"
 	@echo "make lsb-up      clone LSB into $(LSB_DIR), build its image, load the meshes"
@@ -87,7 +89,7 @@ check-python:
 
 check: check-python
 	@if command -v $(LUAC) >/dev/null; then \
-	  $(LUAC) -p init.lua cutscenes.lua && echo "init.lua, cutscenes.lua: Lua syntax ok" && tools/check-globals.sh $(LUAC); \
+	  $(LUAC) -p init.lua cutscenes.lua audiotest.lua && echo "init.lua, cutscenes.lua, audiotest.lua: Lua syntax ok" && tools/check-globals.sh $(LUAC); \
 	else \
 	  echo "init.lua: $(LUAC) not found, Lua syntax not checked (Homebrew: brew install lua)"; \
 	fi
@@ -102,6 +104,10 @@ check: check-python
 
 # A link, not a copy: `git pull` here updates the mod, and /lua reload $(MOD_NAME) loads it. An existing link is
 # repointed; anything else under that name is left alone.
+# The tones /audiotest plays (sounds/audiotest, git-ignored).
+audiotest-sounds:
+	@$(PYTHON) -I tools/audiotest-sounds.py
+
 install: check
 	@mkdir -p "$(MODS_DIR)"
 	@if [ -L "$(LINK)" ]; then \
