@@ -19,6 +19,10 @@ play cutscenes on ([below](#a-local-server-for-playing-cutscenes)). It was
   client that has the `event_start` and `event_end` events; an older one prints the rest.
 - **Cutscene browser.** `//cs` lists the events of each mission, quest and zone and plays one on a private server
   where your character is a GM ([below](#the-cutscene-browser)).
+- **Sprite checks.** `/spritetest` draws the game's own interface sprites with `hud.image` (`game` and `index`) and
+  `hud.sprite_info`, says what to look for in each step, and prints PASS / FAIL for what it can check itself:
+  `info`, `markers [k]`, `edge [k]`, `fade`, `style`, `where` (a bind on Ctrl+F11), `clear`. Run each in the classic
+  and the modern interface. Written for vana-client PR #439.
 
 ## A local server, for playing cutscenes
 
