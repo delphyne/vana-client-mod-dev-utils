@@ -160,3 +160,4 @@ end)
 
 require("cutscenes")
 require("audiotest")
+require("spritetest")
