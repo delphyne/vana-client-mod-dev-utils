@@ -8,7 +8,7 @@ LUAC="${1:-luac}"
 cd "$(dirname "$0")/.."
 ALLOWED=" hud math settings game storage pcall ipairs pairs chat clock ui tonumber tostring string input events binds
  type table res packets os commands client select error print next require timer mods log audio json fs
- actions sleep sleep_frames wait_until "
+ actions sleep sleep_frames wait_until dev "
 ALLOWED=" $(echo $ALLOWED) " # one space between names, the line breaks included
 bad=0
 for file in init.lua cutscenes.lua audiotest.lua claude.lua; do

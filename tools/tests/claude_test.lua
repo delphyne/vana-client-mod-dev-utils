@@ -101,5 +101,23 @@ check(#said == before + 3, "three reply lines, got " .. (#said - before))
 check(said[before + 1].text == "Claude: first line" and said[before + 3].text == "Claude: second", "reply order")
 check(said[before + 1].how.colour == 12, "tell colour")
 check(files["claude/outbox/1.txt"] == nil and files["claude/outbox/3.part"], "read files removed, .part kept")
+check(encoded[#encoded].dev == nil and encoded[#encoded].dev_actors == nil, "no dev fields without the dev API")
+files["claude/outbox/3.part"] = nil
+
+-- With the fork's dev API: the event's bound actors, the target and the near ones get dev.actor; motions are kept.
+dev = {
+  actor = function(id) return ({ [7] = { id = 7, motion = "idl" }, [9] = { id = 9, motion = "kut4" } })[id] end,
+  event = function() return { id = 42, actor = 7, bound = { 9 }, threads = {} } end,
+}
+timers = {}
+package.loaded.claude = nil
+require("claude")
+handlers.dev_motion(9, "idl", "kut4")
+cmds.claude("with", "dev")
+advance(1)
+r = encoded[#encoded]
+check(r.dev == true and r.dev_event.id == 42, "dev.event in the report")
+check(#r.dev_actors == 2 and r.dev_actors[1].id == 7 and r.dev_actors[2].id == 9, "dev.actor for the entity and the bound actor")
+check(#r.dev_motions == 1 and r.dev_motions[1].to == "kut4", "dev_motion kept")
 
 print("claude.lua: ok")

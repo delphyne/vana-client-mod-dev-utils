@@ -5,7 +5,10 @@
 --                    and writes a report, claude/inbox/<id>.json in this mod's data folder: the text, the time, the
 --                    zone, you, your target, the event under way (game.event() and the last event_start / end /
 --                    zone lines, kept from the moment the mod loads), and every entity within REACH yalms, hidden
---                    ones included. The session's watcher (the workspace's tools/claude-inbox.sh) sees the report.
+--                    ones included. On the fork's client (the dev API) also dev.event(), dev.actor() for us, the
+--                    target, the event's actors and everyone within DEV_REACH yalms, and the last MOTIONS
+--                    dev_motion changes. The session's watcher (the workspace's tools/claude_inbox.py) sees the
+--                    report.
 --   /claude          says whether replies have come and where reports go.
 --
 -- Replies: the session writes one file per message into claude/outbox/ (<name>.txt, written under another name and
@@ -69,9 +72,47 @@ local function new_id()
   return os.date("%Y%m%d-%H%M%S") .. (seq > 1 and ("-" .. seq) or "")
 end
 
+-- The fork's dev API (delphyne/vana-client's integration; nil on an upstream client): each actor's motion changes,
+-- newest last, for the report.
+local DEV = type(dev) == "table"
+local MOTIONS = 80
+local motions = {}
+if DEV then
+  events.on("dev_motion", function(id, from, to)
+    motions[#motions + 1] = { at = os.date("%H:%M:%S"), id = id, from = from, to = to }
+    if #motions > MOTIONS then table.remove(motions, 1) end
+  end)
+end
+
+-- dev.actor for the actors a report is most likely about: us, the target, the event's actors and everyone within
+-- DEV_REACH yalms.
+local DEV_REACH = 20
+local function dev_actors(entities, target, ev)
+  local want, out = {}, {}
+  if type(entities) == "table" then
+    for _, e in ipairs(entities) do
+      if e.me or (e.distance or 99) <= DEV_REACH then want[e.id] = true end
+    end
+  end
+  if type(target) == "table" and target.id then want[target.id] = true end
+  if type(ev) == "table" and not ev.error then
+    want[ev.actor or 0] = true
+    for _, id in ipairs(ev.bound or {}) do want[id] = true end
+  end
+  for id in pairs(want) do
+    local ok, a = pcall(dev.actor, id)
+    if ok and a then out[#out + 1] = a end
+  end
+  table.sort(out, function(a, b) return a.id < b.id end)
+  return out
+end
+
 local function report(id, text, shots)
   local player = try(game.player)
   local zone = type(player) == "table" and player.zone or nil
+  local target = try(game.target)
+  local entities = try(game.entities, { distance = REACH })
+  local dev_event = DEV and try(dev.event) or nil
   return {
     id = id,
     text = text,
@@ -80,14 +121,18 @@ local function report(id, text, shots)
     zone_name = zone and zone_name(zone),
     screenshots = shots,
     player = player,
-    target = try(game.target),
+    target = target,
     info = try(game.info),
     vana_time = try(game.time),
     weather = try(game.weather),
     event = try(game.event),
     event_running = current,
     event_lines = recent,
-    entities = try(game.entities, { distance = REACH }),
+    entities = entities,
+    dev = DEV or nil,
+    dev_event = dev_event,
+    dev_actors = DEV and dev_actors(entities, target, dev_event) or nil,
+    dev_motions = DEV and motions or nil,
   }
 end
 
@@ -106,7 +151,15 @@ local function send(text)
   timer.after(SHOTS[#SHOTS] + 0.1, function()
     local path = ("%s/%s.json"):format(INBOX, id)
     local ok, err = pcall(function()
-      fs.write(path .. ".part", json.encode(r))
+      -- json.encode refuses a number that is not finite or a string that is not UTF-8: the dev fields, read from
+      -- the client's own structures, are the likeliest to hold one, so the report goes without them then.
+      local fine, body = pcall(json.encode, r)
+      if not fine then
+        r.dev_error = tostring(body)
+        r.dev_event, r.dev_actors, r.dev_motions = nil, nil, nil
+        body = json.encode(r)
+      end
+      fs.write(path .. ".part", body)
       fs.rename(path .. ".part", path)
     end)
     if ok then say(("sent (%s)"):format(id)) else say("the report was not written: " .. tostring(err)) end
