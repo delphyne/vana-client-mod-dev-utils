@@ -1,0 +1,105 @@
+-- claude.lua against a pretend client: lua tools/tests/claude_test.lua (from the mod's folder; make check runs it
+-- when lua is installed). The stubs are the parts of vana-client's mod API /claude uses: timers on a clock that
+-- the test moves, files in a table, screenshots that record their names.
+
+local now, timers, said, shots, files, handlers, cmds = 0, {}, {}, {}, {}, {}, {}
+
+local function timer_add(at, every, f) timers[#timers + 1] = { at = at, every = every, f = f } end
+timer = {
+  after = function(s, f) timer_add(now + s, nil, f) end,
+  every = function(s, f) timer_add(now + s, s, f) end,
+}
+local function advance(seconds)
+  for _ = 1, math.floor(seconds * 10 + 0.5) do
+    now = now + 0.1 + 1e-9
+    for _, t in ipairs({ table.unpack(timers) }) do
+      if not t.done and now >= t.at then
+        t.f()
+        if t.every then t.at = t.at + t.every else t.done = true end
+      end
+    end
+  end
+end
+
+chat = { add = function(t, how) said[#said + 1] = { text = t, how = how } end }
+client = { screenshot = function(name) shots[#shots + 1] = name return name .. ".png" end }
+res = { zone = function(id) return id == 263 and "Yorcia Weald" or nil end }
+events = { on = function(name, h) handlers[name] = h end }
+commands = { register = function(name, h) cmds[name] = h end }
+game = {
+  player = function() return { zone = 263, name = "Ann" } end,
+  target = function() return nil end,
+  info = function() return {} end,
+  time = function() return {} end,
+  weather = function() return 0 end,
+  event = function() return { text = { lines = { "Iroha : ..." }, actor = 7 } } end,
+  entities = function(f) assert(f.distance == 50) return { { id = 7, name = "Iroha", hidden = false, look = {} } } end,
+}
+fs = {
+  write = function(p, d) files[p] = d end,
+  read = function(p) return files[p] end,
+  remove = function(p) files[p] = nil end,
+  rename = function(a, b) files[b], files[a] = assert(files[a]), nil end,
+  list = function(dir)
+    local out = {}
+    for p in pairs(files) do
+      local rest = p:sub(1, #dir + 1) == dir .. "/" and p:sub(#dir + 2)
+      if rest and not rest:find("/") then out[#out + 1] = rest end
+    end
+    table.sort(out)
+    return out
+  end,
+}
+-- The report as a table: the test reads the fields back instead of parsing JSON.
+local encoded = {}
+json = { encode = function(v) encoded[#encoded + 1] = v return "#" .. #encoded end }
+
+package.path = "./?.lua;" .. package.path
+require("claude")
+
+local function check(cond, what) if not cond then error("FAIL: " .. what, 2) end end
+local function last() return said[#said] and said[#said].text end
+
+-- Usage with no text.
+cmds.claude()
+check(last():find("/claude <what is wrong>", 1, true), "usage line")
+
+-- A report: the event's id comes from event_start; three shots; the file is renamed from .part once they are taken.
+handlers.event_start(42, 263, 7)
+cmds.claude("iroha's", "hair", "is", "messed", "up")
+advance(0.5)
+check(#shots == 2, "two shots by 0.5 s, got " .. #shots)
+check(next(files) == nil, "no file before the last shot")
+advance(0.6)
+check(#shots == 3, "three shots")
+local id = shots[1]:match("^claude/(.+)%-1$")
+check(id, "shot name claude/<id>-1: " .. tostring(shots[1]))
+local path = "claude/inbox/" .. id .. ".json"
+check(files[path] and not files[path .. ".part"], "report at " .. path)
+local r = encoded[tonumber(files[path]:sub(2))]
+check(r.text == "iroha's hair is messed up", "text")
+check(r.zone_name == "Yorcia Weald", "zone name")
+check(r.event_running.id == 42 and r.event_running.actor == 7, "event under way from event_start")
+check(r.event_lines[1].what == "event_start", "event lines")
+check(r.entities[1].name == "Iroha", "entities")
+check(#r.screenshots == 3 and r.screenshots[3] == "claude/" .. id .. "-3.png", "screenshots named in the report")
+check(last() == "Claude: sent (" .. id .. ")", "sent line: " .. tostring(last()))
+
+-- event_end clears the event under way.
+handlers.event_end(42, 263, false)
+cmds.claude("again")
+advance(1)
+check(encoded[#encoded].event_running == nil, "no event after event_end")
+
+-- Replies: each line of each .txt in name order, in the tell colour; the file is removed; a .part is left alone.
+files["claude/outbox/2.txt"] = "second\n"
+files["claude/outbox/1.txt"] = "first line\nsecond line\n"
+files["claude/outbox/3.part"] = "half written"
+local before = #said
+advance(1.1)
+check(#said == before + 3, "three reply lines, got " .. (#said - before))
+check(said[before + 1].text == "Claude: first line" and said[before + 3].text == "Claude: second", "reply order")
+check(said[before + 1].how.colour == 12, "tell colour")
+check(files["claude/outbox/1.txt"] == nil and files["claude/outbox/3.part"], "read files removed, .part kept")
+
+print("claude.lua: ok")

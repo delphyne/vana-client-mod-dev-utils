@@ -19,10 +19,14 @@ play cutscenes on ([below](#a-local-server-for-playing-cutscenes)). It was
   client that has the `event_start` and `event_end` events; an older one prints the rest.
 - **Cutscene browser.** `//cs` lists the events of each mission, quest and zone and plays one on a private server
   where your character is a GM ([below](#the-cutscene-browser)).
-- **Sprite checks.** `/spritetest` draws the game's own interface sprites with `hud.image` (`game` and `index`) and
-  `hud.sprite_info`, says what to look for in each step, and prints PASS / FAIL for what it can check itself:
-  `info`, `markers [k]`, `edge [k]`, `fade`, `style`, `where` (a bind on Ctrl+F11), `clear`. Run each in the classic
-  and the modern interface. Written for vana-client PR #439.
+- **Claude.** `/claude <text>` sends a line to the Claude Code session that launched the game (with the
+  workspace's `make run`), with what the game shows at that moment: three screenshots 0.4 s apart under the game
+  folder's `screenshots/claude/`, and a report in this mod's data folder (`files/claude/inbox/<id>.json`) with the
+  zone, you, your target, the event under way (its id, zone and actor from `event_start`, and the last event and
+  zone lines) and every entity within 50 yalms, hidden ones included. The session's replies show in the chat log
+  in the tell colour. Reports and replies stay on the machine: the workspace's settings sync skips `files/claude/`.
+- **Retired checks** are in [`archive/`](archive/): test steps written for one client PR, kept to be brought back
+  if the feature changes again.
 
 ## A local server, for playing cutscenes
 

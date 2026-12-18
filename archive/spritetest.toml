@@ -1,0 +1,14 @@
+# mod.toml's section for /spritetest, as it was in 1.7.0.
+
+[commands.spritetest]
+help = "Checks for hud.image's game sprites and hud.sprite_info: each step draws sprites on the HUD, says what to look for and prints PASS / FAIL for what it can check itself."
+args = "[step]"
+forms = [
+  { args = "info", help = "hud.sprite_info's numbers for the map's seven markers, and nil for what is not there." },
+  { args = "markers [k]", help = "The map's markers at 1x and k times (4), each with its origin on a cross and its bounds in a box." },
+  { args = "edge [k]", help = "A button and the home crystal at k times (8), for the cells' edges." },
+  { args = "fade", help = "A tint fade to nothing, then the window at opacity 0.5." },
+  { args = "style", help = "The window style's pieces; run again after changing the window style." },
+  { args = "where", help = "Binds ctrl+f11 to read a game sprite from a bind's function." },
+  { args = "clear", help = "Removes what it drew, and the bind." },
+]

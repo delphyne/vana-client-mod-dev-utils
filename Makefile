@@ -89,15 +89,15 @@ check-python:
 
 check: check-python
 	@if command -v $(LUAC) >/dev/null; then \
-	  $(LUAC) -p init.lua cutscenes.lua audiotest.lua spritetest.lua && echo "init.lua, cutscenes.lua, audiotest.lua, spritetest.lua: Lua syntax ok" && tools/check-globals.sh $(LUAC); \
+	  $(LUAC) -p init.lua cutscenes.lua audiotest.lua claude.lua && echo "init.lua, cutscenes.lua, audiotest.lua, claude.lua: Lua syntax ok" && tools/check-globals.sh $(LUAC); \
 	else \
 	  echo "init.lua: $(LUAC) not found, Lua syntax not checked (Homebrew: brew install lua)"; \
 	fi
 	@$(PYTHON) -I tools/check.py mod.toml
 	@$(PYTHON) -I -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' tools/lsb-client.py tools/lsb-blanks.py && echo "tools/lsb-client.py, lsb-blanks.py: Python syntax ok"
 	@$(PYTHON) -I -m unittest discover -s tools/tests
-	@if command -v $(LUA) >/dev/null; then $(LUA) tools/tests/cutscenes_test.lua; \
-	else echo "cutscenes.lua: $(LUA) not found, its test not run"; fi
+	@if command -v $(LUA) >/dev/null; then $(LUA) tools/tests/cutscenes_test.lua && $(LUA) tools/tests/claude_test.lua; \
+	else echo "cutscenes.lua, claude.lua: $(LUA) not found, their tests not run"; fi
 	@if [ -f data/catalogue.lua ] && command -v $(LUAC) >/dev/null; then \
 	  $(LUAC) -p data/catalogue.lua && echo "data/catalogue.lua: Lua syntax ok"; \
 	fi

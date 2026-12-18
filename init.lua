@@ -8,6 +8,9 @@
 --     and menus, the zone dialogue lines and the zone changes, in the chat log and in vana-client.log.
 --     /evlog <note> prints the note as a mark there instead.
 --   //cs: the cutscene browser, for a private server (cutscenes.lua).
+--   /audiotest: checks for the mods' sound handles (audiotest.lua).
+--   /claude <text>: a line, screenshots and the game's state to the Claude session that launched the game, and its
+--     replies in the chat log (claude.lua).
 
 --------------------------------------------------------------------------------------------------------------------
 -- Screenshots
@@ -160,4 +163,4 @@ end)
 
 require("cutscenes")
 require("audiotest")
-require("spritetest")
+require("claude")
