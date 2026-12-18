@@ -22,7 +22,8 @@
   events in game and is meant for the cutscene browser and the Spoken port; it declares no permission, so it does
   not hook packets.
 - `/claude <text>` (`claude.lua`) is for the workspace's Claude session: a report in `files/claude/inbox/` and
-  screenshots under `screenshots/claude/`; replies are `.txt` files in `files/claude/outbox/`. Its other half is the
+  screenshots under `screenshots/claude/`; replies are `.txt` files in `files/claude/outbox/`, and a `.ask` file there (JSON: `text`, `shots`, `every`)
+  is a snapshot the session asks for (the same report, `asked = true`). Its other half is the
   workspace's `tools/claude_inbox.py`, and the workspace's settings sync never sends `files/claude/`. Keep the
   report's fields and paths in step with that script. Test: `tools/tests/claude_test.lua`.
 - `archive/` holds test commands whose client change has merged (`/spritetest`). Nothing there is loaded or checked;

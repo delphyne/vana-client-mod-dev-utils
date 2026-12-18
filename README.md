@@ -20,14 +20,16 @@ play cutscenes on ([below](#a-local-server-for-playing-cutscenes)). It was
 - **Cutscene browser.** `//cs` lists the events of each mission, quest and zone and plays one on a private server
   where your character is a GM ([below](#the-cutscene-browser)).
 - **Claude.** `/claude <text>` sends a line to the Claude Code session that launched the game (with the
-  workspace's `make run`), with what the game shows at that moment: three screenshots 0.4 s apart under the game
+  workspace's `make run`), with what the game shows at that moment: three screenshots at least 0.4 s apart under the game
   folder's `screenshots/claude/`, and a report in this mod's data folder (`files/claude/inbox/<id>.json`) with the
   zone, you, your target, the event under way (its id, zone and actor from `event_start`, and the last event and
   zone lines) and every entity within 50 yalms, hidden ones included. The session's replies show in the chat log
   in the tell colour. On the fork's client (delphyne/vana-client's `integration`, which has the `dev` API) the report
   also has the event's script threads and actor bodies (`dev.event`), each nearby or event actor's model and queued
-  motions (`dev.actor`) and the last 80 motion changes (`dev_motion`). Reports and replies stay on the machine: the
-  workspace's settings sync skips `files/claude/`.
+  motions (`dev.actor`) and the last 80 motion changes (`dev_motion`). The session can also ask for a report itself
+  while a scene plays (a snapshot: the same report, with a burst of up to 10 screenshots it picks), so it can see
+  more of a glitch without you typing again; the chat log says when one is taken. Reports and replies stay on the
+  machine: the workspace's settings sync skips `files/claude/`.
 - **Retired checks** are in [`archive/`](archive/): test steps written for one client PR, kept to be brought back
   if the feature changes again.
 

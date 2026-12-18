@@ -9,11 +9,21 @@
 --                    target, the event's actors and everyone within DEV_REACH yalms, and the last MOTIONS
 --                    dev_motion changes. The session's watcher (the workspace's tools/claude_inbox.py) sees the
 --                    report.
---   /claude          says whether replies have come and where reports go.
+--   /claude          says how to use it and where reports go.
 --
 -- Replies: the session writes one file per message into claude/outbox/ (<name>.txt, written under another name and
 -- renamed, so a file is never read half written). Once a second the mod shows each new file in the chat log, in the
 -- tell colour, and removes it.
+--
+-- Snapshots: a <name>.ask file there (JSON: text, shots, every) is a report the session asks for, taken the moment
+-- the mod reads it: the same report as /claude's, with asked = true and the session's text, and a burst of `shots`
+-- screenshots (1 to MAX_SHOTS, default 3) `every` seconds apart (0.1 to 5, default 0.4). This is how the session
+-- gets more pictures of a scene that is still playing, without the player typing anything.
+--
+-- The client keeps one screenshot request at a time (a newer one replaces it) and writes the PNG in the frame, which
+-- at a large window takes long enough (about a second at 6144x3456, seen 2026-12-18) for the next two timers to come
+-- due in one tick. So each shot is asked for from the one before, never two in a tick; the gaps are then at least
+-- the planned ones, and the report's shot_times says when each was really asked (seconds after the report).
 --
 -- The folder claude/ is skipped by the workspace's settings sync (sync.json's mod_data_skip), so reports and
 -- screenshots names stay on this machine.
@@ -25,6 +35,7 @@ local REACH = 50          -- yalms: entities further away are left out of a repo
 local SHOTS = { 0, 0.4, 0.8 } -- seconds after the command: a glitch in an animation is often in some frames only
 local TELL = 12           -- the chat mode whose colour the session's lines take (incoming tells)
 local KEEP = 30           -- event lines kept for the report
+local MAX_SHOTS = 10      -- the longest burst a session's snapshot can ask for (each shot can stall a frame)
 
 local function say(line) chat.add("Claude: " .. line, { colour = TELL }) end
 
@@ -66,10 +77,13 @@ local function zone_name(id)
   return ok and name or nil
 end
 
-local seq = 0
+-- The date and time to the second; a second report in the same second gets -2, -3, ...
+local last_stamp, seq = nil, 0
 local function new_id()
-  seq = seq + 1
-  return os.date("%Y%m%d-%H%M%S") .. (seq > 1 and ("-" .. seq) or "")
+  local stamp = os.date("%Y%m%d-%H%M%S")
+  seq = stamp == last_stamp and seq + 1 or 1
+  last_stamp = stamp
+  return stamp .. (seq > 1 and ("-" .. seq) or "")
 end
 
 -- The fork's dev API (delphyne/vana-client's integration; nil on an upstream client): each actor's motion changes,
@@ -136,19 +150,29 @@ local function report(id, text, shots)
   }
 end
 
-local function send(text)
+local function send(text, times, asked)
+  times = times or SHOTS
   local id = new_id()
-  local shots = {}
-  for i, after in ipairs(SHOTS) do
-    timer.after(after, function()
-      local ok, name = pcall(client.screenshot, ("%s/%s-%d"):format(DIR, id, i))
-      shots[i] = ok and name or ("failed: " .. tostring(name))
-    end)
-  end
+  local shots, taken = {}, {}
   -- The state is read now, the moment of the command; the file is written once the last shot is asked for, so the
   -- report names every shot. Written as .part and renamed: the watcher only reads .json.
   local r = report(id, text, shots)
-  timer.after(SHOTS[#SHOTS] + 0.1, function()
+  r.asked = asked or nil
+  r.shot_times = taken
+  local t0 = clock()
+  local write
+  local function shoot(i)
+    local ok, name = pcall(client.screenshot, ("%s/%s-%d"):format(DIR, id, i))
+    shots[i] = ok and name or ("failed: " .. tostring(name))
+    taken[i] = math.floor((clock() - t0) * 100 + 0.5) / 100
+    if i < #times then
+      timer.after(math.max(times[i + 1] - times[i], 0.05), function() shoot(i + 1) end)
+    else
+      timer.after(0.1, write)
+    end
+  end
+  timer.after(times[1], function() shoot(1) end)
+  write = function()
     local path = ("%s/%s.json"):format(INBOX, id)
     local ok, err = pcall(function()
       -- json.encode refuses a number that is not finite or a string that is not UTF-8: the dev fields, read from
@@ -162,20 +186,42 @@ local function send(text)
       fs.write(path .. ".part", body)
       fs.rename(path .. ".part", path)
     end)
-    if ok then say(("sent (%s)"):format(id)) else say("the report was not written: " .. tostring(err)) end
-  end)
+    if not ok then
+      say("the report was not written: " .. tostring(err))
+    elseif asked then
+      say(("snapshot taken for the session (%s, %d shots)"):format(id, #times))
+    else
+      say(("sent (%s)"):format(id))
+    end
+  end
 end
 
--- Replies: every .txt in the outbox, oldest name first, each line of it as a chat line.
+-- A snapshot's shot times from its ask: `shots` taken `every` seconds apart, both clamped.
+local function burst(ask)
+  local n = math.floor(tonumber(ask.shots) or #SHOTS)
+  n = math.max(1, math.min(MAX_SHOTS, n))
+  local every = math.max(0.1, math.min(5, tonumber(ask.every) or 0.4))
+  local times = {}
+  for i = 1, n do times[i] = (i - 1) * every end
+  return times
+end
+
+-- Replies (every .txt in the outbox, each line of it as a chat line) and snapshots (.ask), oldest name first.
 timer.every(1, function()
   local ok, names = pcall(fs.list, OUTBOX)
   if not ok then return end
   for _, name in ipairs(names) do
+    local path = OUTBOX .. "/" .. name
     if name:sub(-4) == ".txt" then
-      local path = OUTBOX .. "/" .. name
       local body = fs.read(path)
       pcall(fs.remove, path)
       for line in (body or ""):gmatch("[^\r\n]+") do say(line) end
+    elseif name:sub(-4) == ".ask" then
+      local body = fs.read(path)
+      pcall(fs.remove, path)
+      local fine, ask = pcall(json.decode, body or "")
+      if not fine or type(ask) ~= "table" then ask = {} end
+      send(type(ask.text) == "string" and ask.text or "", burst(ask), true)
     end
   end
 end)

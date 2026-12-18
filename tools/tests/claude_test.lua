@@ -22,7 +22,16 @@ local function advance(seconds)
 end
 
 chat = { add = function(t, how) said[#said + 1] = { text = t, how = how } end }
-client = { screenshot = function(name) shots[#shots + 1] = name return name .. ".png" end }
+-- The tick each shot was asked in: the client keeps one request per frame, so two in a tick would lose one.
+local shot_ticks = {}
+client = {
+  screenshot = function(name)
+    shots[#shots + 1] = name
+    shot_ticks[#shot_ticks + 1] = now
+    return name .. ".png"
+  end,
+}
+clock = function() return now end
 res = { zone = function(id) return id == 263 and "Yorcia Weald" or nil end }
 events = { on = function(name, h) handlers[name] = h end }
 commands = { register = function(name, h) cmds[name] = h end }
@@ -52,7 +61,12 @@ fs = {
 }
 -- The report as a table: the test reads the fields back instead of parsing JSON.
 local encoded = {}
-json = { encode = function(v) encoded[#encoded + 1] = v return "#" .. #encoded end }
+-- Asks are written by the test as names of tables in `asks`; anything else does not decode.
+local asks = {}
+json = {
+  encode = function(v) encoded[#encoded + 1] = v return "#" .. #encoded end,
+  decode = function(t) return asks[t] or error("not JSON: " .. t) end,
+}
 
 package.path = "./?.lua;" .. package.path
 require("claude")
@@ -103,6 +117,35 @@ check(said[before + 1].how.colour == 12, "tell colour")
 check(files["claude/outbox/1.txt"] == nil and files["claude/outbox/3.part"], "read files removed, .part kept")
 check(encoded[#encoded].dev == nil and encoded[#encoded].dev_actors == nil, "no dev fields without the dev API")
 files["claude/outbox/3.part"] = nil
+
+-- A snapshot the session asks for: five shots 0.2 s apart, the session's text, asked = true; the .ask is removed.
+asks.five = { text = "the scene now", shots = 5, every = 0.2 }
+files["claude/outbox/9.ask"] = "five"
+shots = {}
+advance(1.0)
+check(files["claude/outbox/9.ask"] == nil, "ask removed")
+advance(1.2)
+check(#shots == 5, "five shots, got " .. #shots)
+r = encoded[#encoded]
+check(r.asked == true and r.text == "the scene now" and #r.screenshots == 5, "asked report")
+check(last():find("snapshot taken for the session", 1, true), "snapshot line: " .. tostring(last()))
+check(r.shot_times[1] < r.shot_times[5], "shot times kept: " .. table.concat(r.shot_times, ","))
+-- An ask that is not JSON, or asks too much, still gets a report, within the limits (10 shots, 0.1 s at least).
+asks.many = { shots = 500, every = 0 }
+files["claude/outbox/a.ask"] = "many"
+files["claude/outbox/b.ask"] = "garbage"
+shots, shot_ticks = {}, {}
+advance(5)
+check(#shots == 10 + 3, "10 shots for the large ask and 3 for the broken one, got " .. #shots)
+for i = 2, #shot_ticks do
+  -- The two bursts run side by side; each burst's own shots never share a tick.
+  for j = 1, i - 1 do
+    local same = shots[i]:match("^(.*)%-") == shots[j]:match("^(.*)%-")
+    check(not (same and shot_ticks[i] == shot_ticks[j]), "two shots of one burst in a tick: " .. shots[i])
+  end
+end
+check(encoded[#encoded].text == "" and encoded[#encoded].asked, "broken ask: empty text")
+check(r.dev == nil, "no dev fields")
 
 -- With the fork's dev API: the event's bound actors, the target and the near ones get dev.actor; motions are kept.
 dev = {
