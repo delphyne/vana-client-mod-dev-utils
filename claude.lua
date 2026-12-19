@@ -20,6 +20,13 @@
 -- screenshots (1 to MAX_SHOTS, default 3) `every` seconds apart (0.1 to 5, default 0.4). This is how the session
 -- gets more pictures of a scene that is still playing, without the player typing anything.
 --
+-- Lines to run: a <name>.run file there is lines the session runs for the player, who asked for them in the
+-- session's terminal (for when they cannot type in game). Each line (a game command, a //mod command, plain text) goes
+-- to commands.run in order and is shown in the chat log first, so the player sees everything run for them. A timer is
+-- not the player's input, so a game command needs the automation permission. The mod answers with claude/inbox/
+-- <name>.ran (JSON: lines, each { line, error }), which the session's script reads and removes; refusals the game
+-- itself prints (no target, not enough MP) are in the chat log, not there.
+--
 -- The client keeps one screenshot request at a time (a newer one replaces it) and writes the PNG in the frame, which
 -- at a large window takes long enough (about a second at 6144x3456, seen 2026-12-18) for the next two timers to come
 -- due in one tick. So each shot is asked for from the one before, never two in a tick; the gaps are then at least
@@ -206,7 +213,8 @@ local function burst(ask)
   return times
 end
 
--- Replies (every .txt in the outbox, each line of it as a chat line) and snapshots (.ask), oldest name first.
+-- Replies (every .txt in the outbox, each line of it as a chat line), lines to run (.run) and snapshots (.ask),
+-- oldest name first.
 timer.every(1, function()
   local ok, names = pcall(fs.list, OUTBOX)
   if not ok then return end
@@ -216,6 +224,24 @@ timer.every(1, function()
       local body = fs.read(path)
       pcall(fs.remove, path)
       for line in (body or ""):gmatch("[^\r\n]+") do say(line) end
+    elseif name:sub(-4) == ".run" then
+      local body = fs.read(path)
+      pcall(fs.remove, path)
+      local done = {}
+      for raw in (body or ""):gmatch("[^\r\n]+") do
+        local line = raw:match("^%s*(.-)%s*$")
+        if line ~= "" then
+          say("ran for you: " .. line)
+          local ok, err = pcall(commands.run, line)
+          if not ok then say("refused: " .. tostring(err)) end
+          done[#done + 1] = { line = line, error = (not ok) and tostring(err) or nil }
+        end
+      end
+      local out = ("%s/%s.ran"):format(INBOX, name:sub(1, -5))
+      pcall(function()
+        fs.write(out .. ".part", json.encode({ lines = done }))
+        fs.rename(out .. ".part", out)
+      end)
     elseif name:sub(-4) == ".ask" then
       local body = fs.read(path)
       pcall(fs.remove, path)

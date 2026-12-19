@@ -34,7 +34,15 @@ client = {
 clock = function() return now end
 res = { zone = function(id) return id == 263 and "Yorcia Weald" or nil end }
 events = { on = function(name, h) handlers[name] = h end }
-commands = { register = function(name, h) cmds[name] = h end }
+-- Lines run for the player; a line starting "/refuse" fails the way a missing permission does.
+local ran = {}
+commands = {
+  register = function(name, h) cmds[name] = h end,
+  run = function(line)
+    if line:sub(1, 7) == "/refuse" then error("a game action outside the player's input needs the automation permission") end
+    ran[#ran + 1] = line
+  end,
+}
 game = {
   player = function() return { zone = 263, name = "Ann" } end,
   target = function() return nil end,
@@ -146,6 +154,21 @@ for i = 2, #shot_ticks do
 end
 check(encoded[#encoded].text == "" and encoded[#encoded].asked, "broken ask: empty text")
 check(r.dev == nil, "no dev fields")
+
+-- Lines to run: each non-blank line, trimmed, in order, each shown in the chat log first; the answer lists them with
+-- any error; the .run is removed.
+files["claude/outbox/5.run"] = "  /target <bt>\n\n//evlog\n/refuse this\n"
+before = #said
+advance(1.1)
+check(files["claude/outbox/5.run"] == nil, ".run removed")
+check(#ran == 2 and ran[1] == "/target <bt>" and ran[2] == "//evlog", "lines run in order: " .. table.concat(ran, " | "))
+check(said[before + 1].text == "Claude: ran for you: /target <bt>", "ran line shown: " .. said[before + 1].text)
+check(last():find("refused: ", 1, true), "refusal shown: " .. tostring(last()))
+local ran_file = files["claude/inbox/5.ran"]
+check(ran_file and not files["claude/inbox/5.ran.part"], "answer at claude/inbox/5.ran")
+local answer = encoded[tonumber(ran_file:sub(2))]
+check(#answer.lines == 3 and answer.lines[1].error == nil and answer.lines[3].error:find("automation", 1, true),
+  "answer lines with the refusal")
 
 -- With the fork's dev API: the event's bound actors, the target and the near ones get dev.actor; motions are kept.
 dev = {

@@ -28,8 +28,11 @@ play cutscenes on ([below](#a-local-server-for-playing-cutscenes)). It was
   also has the event's script threads and actor bodies (`dev.event`), each nearby or event actor's model and queued
   motions (`dev.actor`) and the last 80 motion changes (`dev_motion`). The session can also ask for a report itself
   while a scene plays (a snapshot: the same report, with a burst of up to 10 screenshots it picks), so it can see
-  more of a glitch without you typing again; the chat log says when one is taken. Reports and replies stay on the
-  machine: the workspace's settings sync skips `files/claude/`.
+  more of a glitch without you typing again; the chat log says when one is taken. When you cannot type in game,
+  the session can run lines for you that you ask for in its terminal (a game command, a `//` command, chat text):
+  each one shows in the chat log as `Claude: ran for you: <line>` before it runs. Game commands this way need the
+  `automation` permission (Settings > Mods), since a line the mod runs from a timer is not your input. Reports and
+  replies stay on the machine: the workspace's settings sync skips `files/claude/`.
 - **Retired checks** are in [`archive/`](archive/): test steps written for one client PR, kept to be brought back
   if the feature changes again.
 

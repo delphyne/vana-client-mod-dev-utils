@@ -23,7 +23,10 @@
   not hook packets.
 - `/claude <text>` (`claude.lua`) is for the workspace's Claude session: a report in `files/claude/inbox/` and
   screenshots under `screenshots/claude/`; replies are `.txt` files in `files/claude/outbox/`, and a `.ask` file there (JSON: `text`, `shots`, `every`)
-  is a snapshot the session asks for (the same report, `asked = true`). Its other half is the
+  is a snapshot the session asks for (the same report, `asked = true`). A `.run` file there is lines the session
+  runs for the player through `commands.run` (each shown in the chat log first; the mod answers with
+  `files/claude/inbox/<name>.ran`, JSON `lines` of `{line, error}`); game commands need `automation`, which the
+  manifest lists from 1.11.0 for that alone. Its other half is the
   workspace's `tools/claude_inbox.py`, and the workspace's settings sync never sends `files/claude/`. Keep the
   report's fields and paths in step with that script. Test: `tools/tests/claude_test.lua`.
 - `archive/` holds test commands whose client change has merged (`/spritetest`). Nothing there is loaded or checked;
