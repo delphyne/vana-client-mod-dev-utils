@@ -158,7 +158,9 @@ def make_profile(a):
 # --- the server ------------------------------------------------------------------------------------------------------
 
 def sql(a, query):
-    cmd = ["docker", "compose", "-f", a.compose, "exec", "-T", "database", "mariadb", "-uxiadmin", "-ppassword", "xidb",
+    # The Makefile's DOCKER: docker, or podman where there is no docker.
+    docker = os.environ.get("DOCKER") or ("docker" if shutil.which("docker") else "podman")
+    cmd = [docker, "compose", "-f", a.compose, "exec", "-T", "database", "mariadb", "-uxiadmin", "-ppassword", "xidb",
            "-N", "-e", query]
     # The compose file needs LSB_MODULES set to be read at all; exec uses none of its mounts.
     env = dict(os.environ)

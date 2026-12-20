@@ -44,7 +44,11 @@ LSB_IMAGE = vana-lsb/server:local
 MESH_IMAGE ?= ghcr.io/landsandboat/ximeshes:latest
 # Generated server modules (tools/lsb-blanks.py), mounted by the compose file.
 LSB_MODULES ?= $(HOME)/.cache/vana-cutscenes/modules
-COMPOSE = LSB_MODULES="$(LSB_MODULES)" docker compose -f docker/compose.yml
+# Docker, or Podman where there is no docker (Bazzite and other Fedora Atomic desktops ship Podman only). Podman's
+# `compose` runs a compose provider (docker-compose, e.g. from Homebrew) against Podman's socket.
+DOCKER ?= $(shell command -v docker >/dev/null 2>&1 && echo docker || { command -v podman >/dev/null 2>&1 && echo podman || echo docker; })
+export DOCKER
+COMPOSE = LSB_MODULES="$(LSB_MODULES)" $(DOCKER) compose -f docker/compose.yml
 SQL = $(COMPOSE) exec -T database mariadb -uxiadmin -ppassword xidb
 LEVEL ?= 5
 # The throwaway client profile for the local server (tools/lsb-client.py): CLIENT_DIR holds it, CLIENT_BIN is the
@@ -131,8 +135,9 @@ uninstall:
 # --- A local LandSandBoat server ---------------------------------------------------------------------------------
 
 lsb-docker:
-	@command -v docker >/dev/null || { echo "docker not found: install Docker Desktop (or another Docker with compose)" >&2; exit 1; }
-	@docker info >/dev/null 2>&1 || { echo "Docker is not running: start it, then run this again" >&2; exit 1; }
+	@command -v $(DOCKER) >/dev/null || { echo "neither docker nor podman found: install Docker Desktop (or another Docker with compose)" >&2; exit 1; }
+	@$(DOCKER) info >/dev/null 2>&1 || { echo "$(DOCKER) is not running: start it, then run this again" >&2; exit 1; }
+	@$(DOCKER) compose version >/dev/null 2>&1 || { echo "$(DOCKER) compose does not work: install docker-compose (brew install docker-compose)" >&2; exit 1; }
 
 # One commit deep: the build and dbtool need a git repo, not its history.
 lsb-clone:
@@ -149,20 +154,22 @@ lsb-pull: lsb-clone
 
 # REPO_URL and COMMIT_SHA give the image the git stub dbtool asks for.
 lsb-build: lsb-docker lsb-clone
-	docker build -f "$(LSB_DIR)/docker/ubuntu.Dockerfile" --tag $(LSB_IMAGE) \
+	$(DOCKER) build -f "$(LSB_DIR)/docker/ubuntu.Dockerfile" --tag $(LSB_IMAGE) \
 	  --build-arg REPO_URL="$(LSB_REPO)" --build-arg COMMIT_SHA="$$(git -C "$(LSB_DIR)" rev-parse HEAD)" "$(LSB_DIR)"
 
 lsb-image: lsb-docker lsb-clone
-	@docker image inspect $(LSB_IMAGE) >/dev/null 2>&1 || $(MAKE) lsb-build
+	@$(DOCKER) image inspect $(LSB_IMAGE) >/dev/null 2>&1 || $(MAKE) lsb-build
 
 # The map server does not start without both mesh folders. LSB publishes them as an image (amd64 only; it just
 # copies files) that fills the two volumes.
 lsb-meshes: lsb-docker
-	@docker volume create vana-lsb_navmeshes >/dev/null && docker volume create vana-lsb_ximeshes >/dev/null
-	@if docker run --rm -v vana-lsb_navmeshes:/n -v vana-lsb_ximeshes:/x --entrypoint sh $(LSB_IMAGE) \
+	@for v in vana-lsb_navmeshes vana-lsb_ximeshes; do \
+	  $(DOCKER) volume inspect $$v >/dev/null 2>&1 || $(DOCKER) volume create $$v >/dev/null || exit 1; \
+	done
+	@if $(DOCKER) run --rm -v vana-lsb_navmeshes:/n -v vana-lsb_ximeshes:/x --entrypoint sh $(LSB_IMAGE) \
 	     -c 'test -n "$$(ls /n)" && test -n "$$(ls /x)"'; then :; else \
 	  echo "loading the meshes from $(MESH_IMAGE)" && \
-	  docker run --rm --platform linux/amd64 -v vana-lsb_navmeshes:/navmeshes -v vana-lsb_ximeshes:/ximeshes $(MESH_IMAGE); \
+	  $(DOCKER) run --rm --platform linux/amd64 -v vana-lsb_navmeshes:/navmeshes -v vana-lsb_ximeshes:/ximeshes $(MESH_IMAGE); \
 	fi
 
 # Blank NPCs for the entities the retail files name and LSB's data lacks, as a module the server loads when it

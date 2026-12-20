@@ -42,7 +42,11 @@ play cutscenes on ([below](#a-local-server-for-playing-cutscenes)). It was
 in to it as a GM, the server's `!cs` command plays any event (cutscene or NPC talk) of the zone you are in, with your
 mods running as in any session.
 
-It needs Docker (Docker Desktop on macOS) and about 6 GB of disk. The first run clones LSB into
+It needs Docker (Docker Desktop on macOS) and about 6 GB of disk. Where there is no `docker` (Bazzite and other
+Fedora Atomic desktops ship only Podman), the Makefile uses `podman`, whose `compose` needs a compose provider:
+install docker-compose (`brew install docker-compose`, which `make setup` in the workspace does on Linux), and
+leave Podman's user socket on (`systemctl --user enable --now podman.socket`). `DOCKER=docker` or `DOCKER=podman`
+picks one. Under SELinux (Fedora, Bazzite) the compose file relabels the generated server modules it mounts (`:z`). The first run clones LSB into
 `~/.cache/vana-cutscenes/lsb` (`LSB_DIR=...` for another place), builds the server from it (about 10 minutes),
 downloads LSB's meshes and imports the database; later ones only start the containers. Every port is published on
 127.0.0.1 only, so nothing outside this machine reaches it.

@@ -35,7 +35,9 @@
 - The local LandSandBoat server (`docker/compose.yml`, the Makefile's `lsb-*` and `gm` targets; README, "A local
   server") is for playing events with `!zone` / `!cs`. LSB's clone is in `~/.cache/vana-cutscenes/lsb` (`LSB_DIR`),
   outside this folder on purpose: the client links this folder as the mod. The image `vana-lsb/server:local` is built
-  from that clone with LSB's `docker/ubuntu.Dockerfile`; the compose project is `vana-lsb`, and its volumes
+  from that clone with LSB's `docker/ubuntu.Dockerfile`. Every container command goes through `$(DOCKER)`: `docker`,
+  or `podman` where there is none (with docker-compose as `podman compose`'s provider); `tools/lsb-client.py` picks
+  the same way from the `DOCKER` the Makefile exports; the compose project is `vana-lsb`, and its volumes
   (`vana-lsb_database`, `_certs`, `_navmeshes`, `_ximeshes`) hold everything that lasts. Ports are on 127.0.0.1
   only. `XI_LOGIN_VER_LOCK: 0` lets any client version in (LSB's `CLIENT_VER` moves with retail). The zone address
   the lobby hands the client is `zone_settings.zoneip`, 127.0.0.1 in LSB's SQL, which is the published UDP port.

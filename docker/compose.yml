@@ -38,9 +38,11 @@ x-common: &common
     - certs:/server/certs
     - navmeshes:/server/navmeshes
     - ximeshes:/server/ximeshes
-    # Made by `make lsb-blanks` (tools/lsb-blanks.py): blank NPCs for the entities LSB's zone data lacks.
-    - ${LSB_MODULES:?run this through the Makefile (make lsb-up)}/init.txt:/server/modules/init.txt:ro
-    - ${LSB_MODULES}/blanks:/server/modules/blanks:ro
+    # Made by `make lsb-blanks` (tools/lsb-blanks.py): blank NPCs for the entities LSB's zone data lacks. `z`
+    # relabels them for SELinux (Fedora, Bazzite: without it the containers may not read a file in ~/.cache);
+    # where there is no SELinux (macOS) it does nothing.
+    - ${LSB_MODULES:?run this through the Makefile (make lsb-up)}/init.txt:/server/modules/init.txt:ro,z
+    - ${LSB_MODULES}/blanks:/server/modules/blanks:ro,z
 
 x-after-db: &after-db
   database:

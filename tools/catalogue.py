@@ -1073,6 +1073,7 @@ def main():
         every = [x for s in cat["storylines"] for e in s["entries"] for top in e["scenes"] for x in plain_scenes(top)]
         every += [x for rows in cat["by_zone"].values() for x in rows]
         wanted = sorted({(x["zone"], x["event"]) for x in every if computed(x)})
+        os.makedirs(os.path.dirname(os.path.abspath(a.computed)), exist_ok=True)
         with open(a.computed, "w", encoding="utf-8") as f:
             f.write("".join(f"{z}:{e}\n" for z, e in wanted))
     env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
