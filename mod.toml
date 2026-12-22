@@ -1,6 +1,6 @@
 id = "mod-dev-utils"
 name = "Mod Dev Utils"
-version = "1.11.0"
+version = "1.12.0"
 description = "Tools for writing mods: a screenshot of the whole game window with every visible UI element, an FPS counter, a log of what events (cutscenes, NPC talks) do, a cutscene browser for a private server, and /claude, a line to the Claude session that launched the game."
 authors = ["delphyne"]
 permissions = ["actions", "automation", "packets.write"]
@@ -28,8 +28,11 @@ help = "Turns the event log on or off: each cutscene's or NPC talk's start, end,
 args = "[note]"
 
 [commands.claude]
-help = "Sends a line, a burst of screenshots and the game's state (zone, you, your target, the event under way, the entities near you) to the Claude session that launched the game; its replies show in the chat log, and so does each line it runs for you (asked for in its terminal; game commands need the automation permission)."
+help = "Sends a line and the game's state (zone, you, your target, the event under way, the entities near you) to the Claude session that launched the game; its replies show in the chat log, and so does each line it runs for you (asked for in its terminal; game commands need the automation permission)."
 args = "[text]"
+forms = [
+  { args = "shot [text]", help = "The same with three screenshots, which freeze the game for a moment." },
+]
 
 [commands.audiotest]
 help = "Checks for the mods' sound handles (audio.play, audio.stop, sound_end): each step plays test tones, says what to expect and reports how each sound ended. Needs make audiotest-sounds first."

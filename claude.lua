@@ -1,14 +1,16 @@
 -- /claude: a line to the Claude session that launched the game, with what the game shows at that moment, and the
 -- session's answers in the chat log.
 --
---   /claude <text>   takes a burst of screenshots (claude/<id>-1.png .. -3.png under the game's screenshots folder)
---                    and writes a report, claude/inbox/<id>.json in this mod's data folder: the text, the time, the
+--   /claude <text>   writes a report, claude/inbox/<id>.json in this mod's data folder: the text, the time, the
 --                    zone, you, your target, the event under way (game.event() and the last event_start / end /
 --                    zone lines, kept from the moment the mod loads), and every entity within REACH yalms, hidden
 --                    ones included. On the fork's client (the dev API) also dev.event(), dev.actor() for us, the
 --                    target, the event's actors and everyone within DEV_REACH yalms, and the last MOTIONS
 --                    dev_motion changes. The session's watcher (the workspace's tools/claude_inbox.py) sees the
 --                    report.
+--   /claude shot <text>
+--                    the same with a burst of screenshots (claude/<id>-1.png .. -3.png under the game's screenshots
+--                    folder). Only when asked for: each one can stall the game's frame for about a second.
 --   /claude          says how to use it and where reports go.
 --
 -- Replies: the session writes one file per message into claude/outbox/ (<name>.txt, written under another name and
@@ -16,7 +18,7 @@
 -- tell colour, and removes it.
 --
 -- Snapshots: a <name>.ask file there (JSON: text, shots, every) is a report the session asks for, taken the moment
--- the mod reads it: the same report as /claude's, with asked = true and the session's text, and a burst of `shots`
+-- the mod reads it: the same report as /claude shot's, with asked = true and the session's text, and a burst of `shots`
 -- screenshots (1 to MAX_SHOTS, default 3) `every` seconds apart (0.1 to 5, default 0.4). This is how the session
 -- gets more pictures of a scene that is still playing, without the player typing anything.
 --
@@ -39,7 +41,7 @@ local DIR = "claude"
 local INBOX = DIR .. "/inbox"
 local OUTBOX = DIR .. "/outbox"
 local REACH = 50          -- yalms: entities further away are left out of a report
-local SHOTS = { 0, 0.4, 0.8 } -- seconds after the command: a glitch in an animation is often in some frames only
+local SHOTS = { 0, 0.4, 0.8 } -- /claude shot, seconds after the command: a glitch in an animation is often in some frames only
 local TELL = 12           -- the chat mode whose colour the session's lines take (incoming tells)
 local KEEP = 30           -- event lines kept for the report
 local MAX_SHOTS = 10      -- the longest burst a session's snapshot can ask for (each shot can stall a frame)
@@ -157,15 +159,15 @@ local function report(id, text, shots)
   }
 end
 
+-- `times`: when to take each screenshot, seconds from now; empty for none.
 local function send(text, times, asked)
-  times = times or SHOTS
   local id = new_id()
   local shots, taken = {}, {}
   -- The state is read now, the moment of the command; the file is written once the last shot is asked for, so the
   -- report names every shot. Written as .part and renamed: the watcher only reads .json.
-  local r = report(id, text, shots)
+  local r = report(id, text, #times > 0 and shots or nil)
   r.asked = asked or nil
-  r.shot_times = taken
+  r.shot_times = #times > 0 and taken or nil
   local t0 = clock()
   local write
   local function shoot(i)
@@ -178,7 +180,6 @@ local function send(text, times, asked)
       timer.after(0.1, write)
     end
   end
-  timer.after(times[1], function() shoot(1) end)
   write = function()
     local path = ("%s/%s.json"):format(INBOX, id)
     local ok, err = pcall(function()
@@ -197,10 +198,13 @@ local function send(text, times, asked)
       say("the report was not written: " .. tostring(err))
     elseif asked then
       say(("snapshot taken for the session (%s, %d shots)"):format(id, #times))
+    elseif #times > 0 then
+      say(("sent with %d screenshots (%s)"):format(#times, id))
     else
       say(("sent (%s)"):format(id))
     end
   end
+  if #times > 0 then timer.after(times[1], function() shoot(1) end) else write() end
 end
 
 -- A snapshot's shot times from its ask: `shots` taken `every` seconds apart, both clamped.
@@ -253,11 +257,14 @@ timer.every(1, function()
 end)
 
 commands.register("claude", function(...)
-  local text = table.concat({ ... }, " ")
-  if text == "" then
-    say("/claude <what is wrong> sends it with screenshots and the game's state to the Claude session that"
-      .. " launched the game. Reports go to mod-data/mod-dev-utils/files/" .. INBOX .. ".")
+  local words = { ... }
+  local shot = words[1] ~= nil and words[1]:lower() == "shot"
+  if shot then table.remove(words, 1) end
+  local text = table.concat(words, " ")
+  if text == "" and not shot then
+    say("/claude <what is wrong> sends it with the game's state to the Claude session that launched the game;"
+      .. " /claude shot <what is wrong> adds screenshots, which freeze the game for a moment. Reports go to mod-data/mod-dev-utils/files/" .. INBOX .. ".")
     return
   end
-  send(text)
+  send(text, shot and SHOTS or {})
 end)

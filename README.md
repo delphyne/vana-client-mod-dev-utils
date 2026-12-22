@@ -20,11 +20,12 @@ play cutscenes on ([below](#a-local-server-for-playing-cutscenes)). It was
 - **Cutscene browser.** `//cs` lists the events of each mission, quest and zone and plays one on a private server
   where your character is a GM ([below](#the-cutscene-browser)).
 - **Claude.** `/claude <text>` sends a line to the Claude Code session that launched the game (with the
-  workspace's `make run`), with what the game shows at that moment: three screenshots at least 0.4 s apart under the game
-  folder's `screenshots/claude/`, and a report in this mod's data folder (`files/claude/inbox/<id>.json`) with the
+  workspace's `make run`), with the game's state at that moment: a report in this mod's data folder (`files/claude/inbox/<id>.json`) with the
   zone, you, your target, the event under way (its id, zone and actor from `event_start`, and the last event and
   zone lines) and every entity within 50 yalms, hidden ones included. The session's replies show in the chat log
-  in the tell colour. On the fork's client (delphyne/vana-client's `integration`, which has the `dev` API) the report
+  in the tell colour. `/claude shot <text>` adds three screenshots at least 0.4 s apart, under the game folder's
+  `screenshots/claude/`; each one can freeze the game for about a second, so they are taken only with `shot`. On the
+  fork's client (delphyne/vana-client's `integration`, which has the `dev` API) the report
   also has the event's script threads and actor bodies (`dev.event`), each nearby or event actor's model and queued
   motions (`dev.actor`) and the last 80 motion changes (`dev_motion`). The session can also ask for a report itself
   while a scene plays (a snapshot: the same report, with a burst of up to 10 screenshots it picks), so it can see

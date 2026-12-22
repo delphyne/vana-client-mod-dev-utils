@@ -86,9 +86,18 @@ local function last() return said[#said] and said[#said].text end
 cmds.claude()
 check(last():find("/claude <what is wrong>", 1, true), "usage line")
 
--- A report: the event's id comes from event_start; three shots; the file is renamed from .part once they are taken.
+-- Without `shot`: the report at once, no screenshots.
+cmds.claude("no", "pictures", "shot")
+advance(1)
+check(#shots == 0, "no shots without shot first, got " .. #shots)
+check(encoded[#encoded].text == "no pictures shot" and encoded[#encoded].screenshots == nil
+  and encoded[#encoded].shot_times == nil, "a report without screenshots")
+check(last():find("^Claude: sent %("), "sent line: " .. tostring(last()))
+files = {}
+
+-- With it, a report and its shots: the event's id comes from event_start; three shots; the file is renamed from .part once they are taken.
 handlers.event_start(42, 263, 7)
-cmds.claude("iroha's", "hair", "is", "messed", "up")
+cmds.claude("Shot", "iroha's", "hair", "is", "messed", "up")
 advance(0.5)
 check(#shots == 2, "two shots by 0.5 s, got " .. #shots)
 check(next(files) == nil, "no file before the last shot")
@@ -105,7 +114,7 @@ check(r.event_running.id == 42 and r.event_running.actor == 7, "event under way 
 check(r.event_lines[1].what == "event_start", "event lines")
 check(r.entities[1].name == "Iroha", "entities")
 check(#r.screenshots == 3 and r.screenshots[3] == "claude/" .. id .. "-3.png", "screenshots named in the report")
-check(last() == "Claude: sent (" .. id .. ")", "sent line: " .. tostring(last()))
+check(last() == "Claude: sent with 3 screenshots (" .. id .. ")", "sent line: " .. tostring(last()))
 
 -- event_end clears the event under way.
 handlers.event_end(42, 263, false)

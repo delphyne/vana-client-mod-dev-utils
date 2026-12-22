@@ -21,8 +21,8 @@
   line and does not switch it. It was written to check the two
   events in game and is meant for the cutscene browser and the Spoken port; it declares no permission, so it does
   not hook packets.
-- `/claude <text>` (`claude.lua`) is for the workspace's Claude session: a report in `files/claude/inbox/` and
-  screenshots under `screenshots/claude/`; replies are `.txt` files in `files/claude/outbox/`, and a `.ask` file there (JSON: `text`, `shots`, `every`)
+- `/claude <text>` (`claude.lua`) is for the workspace's Claude session: a report in `files/claude/inbox/`, and
+  with `/claude shot <text>` alone screenshots under `screenshots/claude/` (they freeze the game; without them the report has no `screenshots` or `shot_times`); replies are `.txt` files in `files/claude/outbox/`, and a `.ask` file there (JSON: `text`, `shots`, `every`)
   is a snapshot the session asks for (the same report, `asked = true`). A `.run` file there is lines the session
   runs for the player through `commands.run` (each shown in the chat log first; the mod answers with
   `files/claude/inbox/<name>.ran`, JSON `lines` of `{line, error}`); game commands need `automation`, which the
